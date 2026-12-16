@@ -6,12 +6,15 @@ Le fichier Cypher est découpé en blocs nommés. Les blocs « ecriture » maté
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
 
 from graph import db
 
 FICHIER = Path(__file__).with_name("rules.cypher")
+_journal: ContextVar[list | None] = ContextVar("journal_des_requetes", default=None)
 
 
 @lru_cache(maxsize=1)
@@ -38,7 +41,21 @@ def requete(nom: str) -> str:
 
 
 def lire(nom: str, **params) -> list[dict]:
+    journal = _journal.get()
+    if journal is not None:
+        journal.append(f"{nom}({', '.join(f'{k}={v!r}' for k, v in params.items())})")
     return db.lire(requete(nom), **params)
+
+
+@contextmanager
+def journaliser():
+    """Note les requêtes exécutées dans le bloc : `with journaliser() as requetes: ...` (preuve de ce qui a été lu)."""
+    requetes: list[str] = []
+    jeton = _journal.set(requetes)
+    try:
+        yield requetes
+    finally:
+        _journal.reset(jeton)
 
 
 def appliquer() -> list[str]:
