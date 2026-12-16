@@ -45,7 +45,14 @@ def test_plan_invalide_est_jete(brut):
 def test_arguments_inconnus_ou_mal_types_sont_ecartes():
     plan = ask.valider_plan({"appels": [{"outil": "majorations_chantier", "arguments": {
         "etage": "3", "depose_totale": "oui", "hyper_centre": True, "cypher": "DELETE"}}]})
-    assert plan == [("majorations_chantier", {"etage": None, "depose_totale": None, "hyper_centre": True})]
+    assert plan == [("majorations_chantier", {"etage": 3, "depose_totale": None, "hyper_centre": True})]
+    assert ask.valider_plan({"appels": [{"outil": "majorations_chantier", "arguments": {"etage": "trois"}}]})[0][1] == {"etage": None}
+
+
+def test_faute_de_frappe_sur_un_nom_d_argument():
+    """Vu pendant l'évaluation : le LLM a écrit « etaage », et la majoration d'accès était perdue."""
+    plan = ask.valider_plan({"appels": [{"outil": "majorations_chantier", "arguments": {"etaage": 3, "sans_ascenseur": True}}]})
+    assert plan == [("majorations_chantier", {"etage": 3, "sans_ascenseur": True})]
 
 
 def test_quatre_appels_au_plus_et_sans_doublon():

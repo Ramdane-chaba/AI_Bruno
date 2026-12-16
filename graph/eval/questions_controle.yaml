@@ -1,0 +1,42 @@
+# Questions de contrôle : écrites APRÈS la mise au point, jamais utilisées pour régler le planificateur ni la notation.
+# Elles servent à vérifier que le résultat des 10 questions principales n'est pas un sur-ajustement.
+
+- id: C01
+  question: "La baie à galandage K-Line est-elle à taux réduit dans une maison de 2005 ?"
+  reponse_attendue: "Oui, 5,5 % : KL-BAIE-GALAND-14 a un Uw de 1,40, seuil RGE-BAIE-02 Uw <= 1,40."
+  attendu: ['5[,.]5 ?%', 'RGE-BAIE-02']
+  interdit: ['RGE-FEN-01', 'pas éligible|non éligible']
+  sources: ['RGE-BAIE-02', 'KL-BAIE-GALAND-14']
+  piege: "Borne incluse (1,40 <= 1,40)."
+
+- id: C02
+  question: "Quelle TVA sur une bibliothèque sur mesure ?"
+  reponse_attendue: "20 % (TVA-NEUF-AGENC-06) : agencement mobilier."
+  attendu: ['20 ?%', 'TVA-NEUF-AGENC-06']
+  interdit: []
+  sources: ['TVA-NEUF-AGENC-06', 'AGENC-BIBLIO-12']
+  piege: "Agencement : jamais de taux réduit."
+
+- id: C03
+  question: "Le volet roulant électrique Somfy est-il éligible à la TVA réduite ?"
+  reponse_attendue: "Oui, 5,5 % : ΔR 0,25 > 0,22 (RGE-VOLET-04)."
+  attendu: ['5[,.]5 ?%', 'RGE-VOLET-04', '0[,.]25']
+  interdit: ['pas éligible|non éligible']
+  sources: ['RGE-VOLET-04', 'VR-ELEC-SOMFY-09']
+  piege: "Le pendant du volet solaire : ici le seuil est franchi."
+
+- id: C04
+  question: "Quelle remise ai-je chez Deceuninck aujourd'hui ?"
+  reponse_attendue: "5 %, accord actif jusqu'au 31/12/2026 (il expire dans 15 jours)."
+  attendu: ['\b5 ?%', '31/12/2026|31 décembre 2026|2026-12-31']
+  interdit: []
+  sources: ['Accord|Deceuninck']
+  piege: "Accord actif, mais proche de l'échéance."
+
+- id: C05
+  question: "Quelle TVA pour une porte d'entrée alu posée dans une maison livrée il y a 6 mois ?"
+  reponse_attendue: "20 % (TVA-NEUF-AGENC-06) : logement de moins de 2 ans."
+  attendu: ['20 ?%', 'TVA-NEUF-AGENC-06']
+  interdit: ['(TVA|taux)( applicable)?( est)?( de| à)? 5[,.]5 ?%']
+  sources: ['TVA-NEUF-AGENC-06']
+  piege: "La porte est performante (Ud 1,10), mais le logement est trop récent."
