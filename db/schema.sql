@@ -90,7 +90,7 @@ CREATE TABLE devis (
     tva_brut        TEXT,
     rge_declare     BOOLEAN NOT NULL DEFAULT FALSE,
     attestation_tva BOOLEAN,                 -- NULL = inconnu ; FALSE = « NON FOURNIE »
-    statut          TEXT NOT NULL CHECK (statut IN ('brouillon','envoye','relance','signe','perdu','a_refaire')),
+    statut          TEXT NOT NULL CHECK (statut IN ('brouillon','envoye','relance','signe','perdu','a_refaire','inconnu')),
     statut_brut     TEXT,
     nb_relances     INTEGER NOT NULL DEFAULT 0,
     remarque        TEXT,
