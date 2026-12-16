@@ -146,6 +146,33 @@ def charger_devis(cur, ids: Ids) -> None:
              bool_csv(l["quantite_connue"]), l["prix_unitaire_ht"]))
 
 
+def charger_devis_pdf(cur, ids: Ids) -> None:
+    """Anciens devis PDF (etl/out/devis_pdf.json) : id = n° normalisé + '-PDF' (les numéros entrent en conflit avec le suivi)."""
+    import json
+    chemin = OUT / "devis_pdf.json"
+    if not chemin.exists():
+        return
+    for d in json.loads(chemin.read_text(encoding="utf-8")):
+        id_ = f"{d['numero_norm']}-PDF"
+        cur.execute(
+            """INSERT INTO devis (id, numero_brut, client_id, ville, objet_brut, montant_ht, montant_brut, taux_tva, tva_brut,
+               rge_declare, attestation_tva, statut, remarque, source)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,FALSE,%s,'inconnu',%s,'devis_pdf')""",
+            (id_, d["numero_brut"], ids.client(d["client_nom_brut"]), d["ville"],
+             ", ".join(o["designation"] for o in d["ouvrages"]), d["total_ht"], f"{d['fichier_source']} : {d['en_tete']}",
+             d["taux_tva"], f"{d['tva']} €", d["attestation_tva"],
+             ("contrôle : " + "; ".join(d["controle"])) if d["controle"] else None))
+        for o in d["ouvrages"]:
+            cur.execute(
+                """INSERT INTO devis_ligne (devis_id, alias, ref_produit, designation, quantite, quantite_connue, prix_unitaire_ht, taux_tva)
+                   VALUES (%s,%s,(SELECT ref_produit FROM produit_alias WHERE alias = %s),%s,%s,TRUE,%s,%s)""",
+                (id_, o["alias"], o["alias"], o["designation"], o["quantite"], o["prix_unitaire_ht"], d["taux_tva"]))
+        if d["pose_ht"] is not None:
+            cur.execute(
+                """INSERT INTO devis_ligne (devis_id, designation, quantite, quantite_connue, prix_unitaire_ht, taux_tva)
+                   VALUES (%s,'Pose et dépose',1,TRUE,%s,%s)""", (id_, d["pose_ht"], d["taux_tva"]))
+
+
 def charger_poses(cur, ids: Ids) -> None:
     for p in lire_csv("poses.csv"):
         cur.execute(
@@ -213,7 +240,7 @@ def charger_rapprochements(cur, ids: Ids) -> None:
 
 
 # Étapes supplémentaires, exécutées dans l'ordre après devis et poses.
-ETAPES_SUPPLEMENTAIRES: list = [charger_factures, charger_compta, charger_rapprochements]
+ETAPES_SUPPLEMENTAIRES: list = [charger_devis_pdf, charger_factures, charger_compta, charger_rapprochements]
 
 
 def appliquer_sql(cur, fichier: Path) -> None:

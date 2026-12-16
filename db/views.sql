@@ -49,7 +49,8 @@ CREATE OR REPLACE VIEW v_devis_en_cours AS
 SELECT d.id, d.date_devis, c.nom_brut AS client, d.ville, d.objet_brut, d.montant_ht, d.taux_tva, d.statut,
        d.nb_relances, (CURRENT_DATE - d.date_devis) AS jours_depuis_devis
 FROM devis d LEFT JOIN client c ON c.id = d.client_id
-WHERE d.doublon_de IS NULL AND d.statut IN ('envoye', 'relance', 'a_refaire', 'brouillon', 'inconnu');
+WHERE d.doublon_de IS NULL AND d.source <> 'devis_pdf'
+  AND d.statut IN ('envoye', 'relance', 'a_refaire', 'brouillon', 'inconnu');
 
 -- Écarts de réconciliation : tout ce qui ne se rapproche pas.
 CREATE OR REPLACE VIEW v_ecarts_compta AS

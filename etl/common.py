@@ -198,11 +198,11 @@ def parse_date(v: object, annee_defaut: int = ANNEE_PAR_DEFAUT) -> dt.date | Non
 # ---------------------------------------------------------------- numéros de devis
 
 def norm_numero_devis(v: object, annee: int = ANNEE_PAR_DEFAUT) -> str | None:
-    """'D2026-001' / 'D2' / '2026/7' / 'D11' -> 'D2026-001' / 'D2026-002' / 'D2026-007' / 'D2026-011'."""
+    """'D2026-001' / 'D2' / '2026/7' / 'D11' / 'DV90' -> 'D2026-001' / 'D2026-002' / 'D2026-007' / 'D2026-011' / 'D2026-090'."""
     if v is None:
         return None
     s = str(v).strip().upper()
-    for pat in (r"D?(\d{4})[-/](\d{1,4})", r"D(\d{1,4})"):
+    for pat in (r"D?(\d{4})[-/](\d{1,4})", r"DV?(\d{1,4})"):
         m = re.fullmatch(pat, s)
         if m:
             if len(m.groups()) == 2:
