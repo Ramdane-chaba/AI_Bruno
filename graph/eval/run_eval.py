@@ -28,9 +28,8 @@ import openpyxl
 import yaml
 
 from etl.common import REFERENTIEL_XLSX
-from etl.vision import modele_utilise
 from graph import ask
-from graph.llm import LLMIndisponible, complete_json
+from graph.llm import LLMIndisponible, complete_json, modele_texte
 
 QUESTIONS = Path(__file__).with_name("questions.yaml")
 QUESTIONS_CONTROLE = Path(__file__).with_name("questions_controle.yaml")
@@ -56,13 +55,30 @@ def _trouve(motif: str, texte: str) -> bool:
     return re.search(motif, texte, re.I | re.M) is not None
 
 
+ESPACES_INSECABLES = [chr(0x00A0), chr(0x202F), chr(0x2009)]
+TIRETS_TYPOGRAPHIQUES = [chr(0x2010), chr(0x2011), chr(0x2012), chr(0x2013)]
+
+
+def normaliser(texte: str) -> str:
+    """Typographie : espaces insécables -> espace, tirets insécables ou demi-cadratins -> tiret simple.
+
+    Certains modèles écrivent les codes avec des tirets insécables : sans cela, un code juste ne serait pas reconnu.
+    """
+    for c in ESPACES_INSECABLES:
+        texte = texte.replace(c, " ")
+    for c in TIRETS_TYPOGRAPHIQUES:
+        texte = texte.replace(c, "-")
+    return texte
+
+
+
 def noter(question: dict, reponse: str, sources: list[str]) -> dict:
     """-> {"juste": bool, "sourcee": bool | None, "manquants": [...], "interdits": [...], "sources_manquantes": [...]}.
 
     `sourcee` vaut None quand la question n'attend aucune source (réponse du type « non justifiable »).
     """
-    texte = re.sub(r"[  ]", " ", reponse or "")
-    complet = texte + "\n" + "\n".join(sources or [])
+    texte = normaliser(reponse or "")
+    complet = "\n".join([texte] + [normaliser(s) for s in sources or []])
     manquants = [m for m in question["attendu"] if not _trouve(m, texte)]
     interdits = [m for m in question.get("interdit") or [] if _trouve(m, texte)]
     attendues = question.get("sources") or []
@@ -117,6 +133,15 @@ def evaluer(questions: list[dict], modes: list[str], llm=None, pause: float = 0.
     return resultats
 
 
+def renoter(resultats: list[dict], questions: list[dict]) -> list[dict]:
+    """Applique la notation actuelle à des réponses déjà enregistrées (aucun appel au LLM)."""
+    par_id = {q["id"]: q for q in questions}
+    for r in resultats:
+        for note in r["modes"].values():
+            note.update(noter(par_id[r["id"]], note["reponse"], note["sources"]))
+    return resultats
+
+
 # ---------------------------------------------------------------- restitution
 
 def _case(note: dict) -> str:
@@ -161,17 +186,24 @@ def main() -> None:
     parseur = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parseur.add_argument("--sans-llm", action="store_true", help="n'évalue que le graphe avec le planificateur par mots-clés")
     parseur.add_argument("--controle", action="store_true", help="pose les 5 questions de contrôle (jamais utilisées pour la mise au point)")
+    parseur.add_argument("--renoter", action="store_true", help="re-note les réponses déjà enregistrées, sans rappeler le LLM")
     parseur.add_argument("--pause", type=float, default=2.0, help="secondes entre deux appels au LLM (limite de débit)")
     args = parseur.parse_args()
     modes = ["graphe_seul"] if args.sans_llm else list(MODES)
     llm = None if args.sans_llm else partial(complete_json, timeout=90.0, tentatives=6, attente_max=65.0)
     questions = charger_questions(QUESTIONS_CONTROLE if args.controle else QUESTIONS)
-    resultats = evaluer(questions, modes, llm=llm, pause=0.0 if args.sans_llm else args.pause)
-    texte = tableau(resultats, modes, "aucun" if args.sans_llm else modele_utilise())
     SORTIE.mkdir(exist_ok=True)
     suffixe = ("_controle" if args.controle else "") + ("_sans_llm" if args.sans_llm else "")
+    modele = "aucun" if args.sans_llm else "/".join(modele_texte()[:2])
+    if args.renoter:
+        enregistre = json.loads((SORTIE / f"resultats{suffixe}.json").read_text(encoding="utf-8"))
+        resultats, modele = renoter(enregistre["resultats"], questions), enregistre["modele"]
+    else:
+        resultats = evaluer(questions, modes, llm=llm, pause=0.0 if args.sans_llm else args.pause)
+    texte = tableau(resultats, modes, modele)
     (SORTIE / f"resultats{suffixe}.md").write_text(texte, encoding="utf-8")
-    (SORTIE / f"resultats{suffixe}.json").write_text(json.dumps(resultats, ensure_ascii=False, indent=2), encoding="utf-8")
+    (SORTIE / f"resultats{suffixe}.json").write_text(
+        json.dumps({"modele": modele, "resultats": resultats}, ensure_ascii=False, indent=2), encoding="utf-8")
     print(texte)
     print(f"Résultats écrits dans {SORTIE}")
 

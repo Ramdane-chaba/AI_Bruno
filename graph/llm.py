@@ -6,6 +6,7 @@ Seule la requête change : du texte au lieu d'une image. Le LLM ne reçoit jamai
 """
 from __future__ import annotations
 
+import os
 import time
 
 import httpx
@@ -15,7 +16,18 @@ from etl.vision import GROQ_URL, LLMIndisponible, _json_de, _verifier, attente_4
 TENTATIVES_429 = 3      # une question est interactive : on n'attend pas aussi longtemps qu'un traitement par lot
 ATTENTE_MAX_S = 20.0
 
-__all__ = ["LLMIndisponible", "complete_json"]
+__all__ = ["LLMIndisponible", "complete_json", "modele_texte"]
+
+
+def modele_texte() -> tuple[str, str, str]:
+    """-> (fournisseur, modèle, clé) pour les appels texte.
+
+    Par défaut, le même modèle que la lecture des factures (LLM_MODEL). La variable facultative LLM_MODEL_TEXTE permet
+    d'en choisir un autre pour le texte seul (ex. openai/gpt-oss-120b chez Groq) : chaque modèle a son propre quota
+    quotidien, et les questions au référentiel ne consomment alors plus celui de la lecture des images.
+    """
+    provider, model, key = config()
+    return provider, os.environ.get("LLM_MODEL_TEXTE", "").strip() or model, key
 
 
 def complete_json(systeme: str, utilisateur: str, timeout: float = 40.0, client: httpx.Client | None = None,
@@ -24,7 +36,7 @@ def complete_json(systeme: str, utilisateur: str, timeout: float = 40.0, client:
 
     `tentatives` et `attente_max` règlent la patience face aux limites de débit (l'évaluation attend plus longtemps).
     """
-    provider, model, key = config()
+    provider, model, key = modele_texte()
     http = client or httpx.Client(timeout=timeout)
 
     def envoyer() -> httpx.Response:
