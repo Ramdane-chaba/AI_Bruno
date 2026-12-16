@@ -5,17 +5,25 @@ GET  /referentiel/produits   catalogue, avec la règle de TVA de chaque produit 
 GET  /referentiel/regles     règles de TVA et majorations (filtre : type)
 GET  /referentiel/accords    accords-cadres et leur état à une date
 
-Tout est lu dans le graphe par des requêtes paramétrées (graph/rules.cypher). Aucune route n'écrit.
+PUT  /referentiel/produits/{ref}          modifie un produit (gestion du référentiel, protégée par un jeton)
+PUT  /referentiel/accords/{fournisseur}   modifie un accord-cadre (idem)
+GET  /referentiel/modifications           journal des modifications
+
+Tout est lu dans le graphe par des requêtes paramétrées (graph/rules.cypher). Les deux routes d'écriture sont
+désactivées tant que la variable REFERENTIEL_JETON n'est pas définie.
 """
 from __future__ import annotations
 
 import datetime as dt
+import hmac
+import os
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, Field
 
-from graph import rules, tools
+from graph import gestion, rules, tools
 from graph.db import GrapheIndisponible
 
 router = APIRouter(prefix="/referentiel", tags=["referentiel"])
@@ -76,3 +84,73 @@ def lister_les_accords(date: dt.date | None = Query(None, description="AAAA-MM-J
     constat = _graphe(tools.constat_accords, jour)
     return {"date": jour.isoformat(), "total": len(accords), "actifs": sum(a["actif"] for a in accords), "accords": accords,
             "constat": {**constat, "a_la_date": jour.isoformat()}}
+
+
+# ---------------------------------------------------------------- gestion du référentiel (écriture)
+#
+# Désactivée par défaut : sans variable d'environnement REFERENTIEL_JETON, toute écriture est refusée (403).
+# Quand elle est définie, l'appelant doit envoyer la même valeur dans l'en-tête X-Jeton-Referentiel.
+
+class ModificationProduit(BaseModel):
+    """Champs modifiables d'un produit. Un produit ne porte que la grandeur thermique de sa famille (uw, ud ou delta_r)."""
+    model_config = {"extra": "forbid"}
+    designation: str | None = None
+    dimensions_std: str | None = None
+    source_catalogue: str | None = None
+    prix_achat_ht: float | None = Field(None, gt=0)
+    coef_marge: float | None = Field(None, ge=1)
+    prix_vente_ht: float | None = Field(None, gt=0)
+    temps_pose_h: float | None = Field(None, gt=0)
+    taux_horaire_ht: float | None = Field(None, gt=0)
+    uw: float | None = Field(None, gt=0)
+    ud: float | None = Field(None, gt=0)
+    delta_r: float | None = Field(None, gt=0)
+    auteur: str = Field("Bruno", min_length=1, max_length=60)
+
+
+class ModificationAccord(BaseModel):
+    model_config = {"extra": "forbid"}
+    actif_declare: bool | None = None
+    remise_pct: float | None = Field(None, ge=0, le=100)
+    date_fin: dt.date | None = None
+    auteur: str = Field("Bruno", min_length=1, max_length=60)
+
+
+def autoriser_ecriture(x_jeton_referentiel: str | None = Header(None)) -> None:
+    attendu = os.environ.get("REFERENTIEL_JETON", "").strip()
+    if not attendu:
+        raise HTTPException(status_code=403, detail="gestion du référentiel désactivée (REFERENTIEL_JETON non défini)")
+    if not x_jeton_referentiel or not hmac.compare_digest(x_jeton_referentiel.encode(), attendu.encode()):
+        raise HTTPException(status_code=403, detail="jeton de gestion du référentiel absent ou invalide")
+
+
+def _ecrire(fonction, *args, **kwargs):
+    try:
+        return fonction(*args, **kwargs)
+    except gestion.ObjetInconnu as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except gestion.ModificationRefusee as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except GrapheIndisponible as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+
+
+@router.put("/produits/{ref}", dependencies=[Depends(autoriser_ecriture)])
+def modifier_un_produit(ref: str, corps: ModificationProduit) -> dict:
+    """Modifie un produit, journalise le changement et recalcule son éligibilité TVA. Renvoie l'avant et l'après."""
+    changements = corps.model_dump(exclude_none=True, exclude={"auteur"})
+    return jsonable_encoder(_ecrire(gestion.modifier_produit, ref, changements, corps.auteur))
+
+
+@router.put("/accords/{fournisseur}", dependencies=[Depends(autoriser_ecriture)])
+def modifier_un_accord(fournisseur: str, corps: ModificationAccord) -> dict:
+    """Modifie l'accord-cadre d'un fournisseur (actif, remise, date de fin) et journalise le changement."""
+    changements = corps.model_dump(exclude_none=True, exclude={"auteur"})
+    return jsonable_encoder(_ecrire(gestion.modifier_accord, fournisseur, changements, corps.auteur))
+
+
+@router.get("/modifications")
+def lister_les_modifications(limite: int = Query(50, ge=1, le=500)) -> dict:
+    """Journal des modifications du référentiel : qui, quand, quel champ, valeur avant et après."""
+    lignes = _graphe(gestion.modifications, limite)
+    return {"total": len(lignes), "modifications": lignes}

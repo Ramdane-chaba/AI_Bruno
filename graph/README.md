@@ -23,6 +23,7 @@ python -m pytest tests/graph      # les tests d'intégration sont ignorés si Ne
 | `tools.py` | **contrat entre les lots** : `produit`, `eligibilite_tva`, `majorations`, `accord`, `ask` |
 | `ask.py` | question au référentiel : catalogue fermé d'outils, validation du plan du LLM, contrôle de la rédaction |
 | `llm.py` | appel texte au LLM (Groq ou Gemini), bâti sur le client de `etl/vision.py` |
+| `gestion.py` | modification contrôlée et journalisée d'un produit ou d'un accord (bonus) |
 | `load_sql_graph.py` | clients, chantiers, devis et factures lus dans PostgreSQL et reliés au référentiel |
 | `eval/` | 10 questions de Bruno, 5 questions de contrôle, comparaison avec et sans graphe |
 
@@ -131,3 +132,22 @@ Constat rendu visible (au 16/12/2026) : les 4 accords-cadres actifs (K-Line, Dec
 concernent des fournisseurs chez qui Bruno n'a **aucune** facture scannée ni écriture d'achat ; ses fournisseurs réels
 (KPRO Menuiseries, FenêtrAlu, Menuiz'Ouest, Leroy, Point P) n'ont **aucun** accord. Il apparaît dans
 `GET /referentiel/accords` (champ `constat`) et dans toute réponse de `ask` sur les accords.
+
+## Gestion du référentiel (bonus)
+
+| Route | Rôle |
+|---|---|
+| `PUT /referentiel/produits/{ref}` | modifie un produit (prix, coefficient, temps de pose, grandeur thermique, source…) |
+| `PUT /referentiel/accords/{fournisseur}` | modifie un accord-cadre (`actif_declare`, `remise_pct`, `date_fin`) |
+| `GET /referentiel/modifications` | journal : qui, quand, quel champ, valeur avant et après |
+
+- **Désactivée par défaut.** Les deux routes d'écriture répondent 403 tant que la variable d'environnement
+  `REFERENTIEL_JETON` n'est pas définie ; ensuite, l'appelant envoie la même valeur dans l'en-tête `X-Jeton-Referentiel`.
+- **Valeurs contrôlées** (`graph/gestion.py`) : prix et temps strictement positifs, coefficient de marge >= 1, remise entre
+  0 et 100 %, et un produit ne reçoit que la grandeur thermique de sa famille (pas de `uw` sur un volet).
+  Un taux de TVA ne se saisit pas : il découle des règles.
+- **Les règles sont rejouées après chaque écriture** : la réponse donne la règle et le taux de TVA avant et après.
+- **Aucun prix n'est recalculé** : si le prix de vente ne vaut plus prix d'achat × coefficient, la réponse le signale
+  dans `avertissements` et laisse Bruno décider.
+- **Le fichier Excel du pack n'est jamais modifié.** `python -m graph.load_graph` recharge l'Excel puis rejoue le journal :
+  les modifications de Bruno survivent au rechargement.

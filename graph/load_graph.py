@@ -257,12 +257,14 @@ def compter() -> dict[str, int]:
 
 
 def main() -> None:
-    from graph import rules
+    from graph import gestion, rules
     comptes = charger()
+    rejouees = gestion.rejouer()   # les modifications de Bruno survivent au rechargement de l'Excel
     appliquees = rules.appliquer()
     for label, nb in comptes.items():
         print(f"{label:22s} {nb}")
     print(f"règles appliquées : {len(appliquees)} ({', '.join(appliquees)})")
+    print(f"modifications du journal rejouées : {rejouees}")
     incoherences = rules.lire("controle_une_regle_par_cas")
     if incoherences:
         raise SystemExit(f"produits sans règle de TVA unique : {incoherences}")
