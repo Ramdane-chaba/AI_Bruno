@@ -134,6 +134,17 @@ def comparer(llm: dict, verite: dict) -> dict:
             "lignes_ok": len(v_lignes & l_lignes), "lignes_total": len(v_lignes), "lignes_en_trop": len(l_lignes - v_lignes)}
 
 
+def charger_transcription() -> list[dict]:
+    """Transcription manuelle des factures (vérité terrain), FACULTATIVE : fichier local, non versionné.
+
+    Absente : pas de repli sans LLM et pas de mesure de précision ; l'extraction LLM reste contrôlée
+    par la validation des champs et le contrôle arithmétique.
+    """
+    if not TRANSCRIPTION.exists():
+        return []
+    return json.loads(TRANSCRIPTION.read_text(encoding="utf-8"))["factures"]
+
+
 def _charger_alias_tarifs() -> tuple[dict, dict]:
     with open(ALIAS_CSV, encoding="utf-8") as fh:
         alias = {r["alias"]: r for r in csv.DictReader(fh)}
@@ -148,7 +159,7 @@ def _charger_alias_tarifs() -> tuple[dict, dict]:
 def extraire_tout(appeler_llm: bool = False, force: bool = False) -> tuple[list[dict], list[str]]:
     from etl.vision import LLMIndisponible, modele_utilise, vision_json
 
-    transcription = {_nfc(f["fichier"]): f for f in json.loads(TRANSCRIPTION.read_text(encoding="utf-8"))["factures"]}
+    transcription = {_nfc(f["fichier"]): f for f in charger_transcription()}
     alias, tarifs = _charger_alias_tarifs()
     CACHE_LLM.mkdir(parents=True, exist_ok=True)
     resultats, journal = [], []
@@ -175,7 +186,7 @@ def extraire_tout(appeler_llm: bool = False, force: bool = False) -> tuple[list[
             facture, erreurs = valider(verite_brute)
             facture["methode_extraction"] = "transcription_manuelle"
         else:
-            journal.append(f"{image.name} : ni extraction LLM ni transcription manuelle -> ignorée")
+            journal.append(f"{image.name} : aucune extraction LLM en cache (lancer avec --llm et une clé LLM_API_KEY) -> ignorée")
             continue
         facture["fichier_source"] = _nfc(image.name)
         facture["erreurs_format"] = erreurs
@@ -214,7 +225,10 @@ def ecrire(factures: list[dict], journal: list[str]) -> None:
             f"lignes {sum(p['lignes_ok'] for p in prec)}/{sum(p['lignes_total'] for p in prec)} exactes ; lignes inventées : {sum(p['lignes_en_trop'] for p in prec)}",
         ]
     else:
-        rapport += ["- Précision LLM : non mesurée (aucune extraction LLM en cache : relancer avec `--llm` et une clé `LLM_API_KEY`)."]
+        rapport += ["- Précision LLM : non mesurée ("
+                    + ("pas de transcription manuelle de référence : etl/factures_transcription_manuelle.json, fichier local facultatif"
+                       if any(f["methode_extraction"].startswith("llm") for f in factures)
+                       else "aucune extraction LLM : relancer avec `--llm` et une clé `LLM_API_KEY`") + ")."]
     rapport += ["", "## Factures", "", "| Fichier | Fournisseur | N° | Date | HT | TTC | Contrôle | Mention |", "|---|---|---|---|---|---|---|---|"]
     for f in factures:
         rapport.append(f"| {f['fichier_source']} | {f['fournisseur_brut']} | {f['numero']} | {f['date']} | {f['total_ht']} | {f['ttc']} | "

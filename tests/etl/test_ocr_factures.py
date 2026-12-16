@@ -1,13 +1,18 @@
 """Tests de l'extraction des factures scannées (E2)."""
 import copy
-import json
 from decimal import Decimal
 
-from etl.ocr_factures import TRANSCRIPTION, comparer, controle_arithmetique, extraire_tout, valider
+import pytest
 
-FACTURES = json.loads(TRANSCRIPTION.read_text(encoding="utf-8"))["factures"]
+from etl.ocr_factures import CACHE_LLM, charger_transcription, comparer, controle_arithmetique, extraire_tout, valider
+
+FACTURES = charger_transcription()
+transcription = pytest.mark.skipif(not FACTURES, reason="transcription manuelle absente (fichier local facultatif)")
+extractions = pytest.mark.skipif(not FACTURES and not any(CACHE_LLM.glob("*.json")),
+                                 reason="ni transcription ni extraction LLM en cache (python -m etl.run_all)")
 
 
+@transcription
 def test_transcription_couvre_les_6_scans_et_reste_coherente():
     assert len(FACTURES) == 6
     for brut in FACTURES:
@@ -16,6 +21,7 @@ def test_transcription_couvre_les_6_scans_et_reste_coherente():
         assert controle_arithmetique(f) == [], brut["fichier"]
 
 
+@transcription
 def test_controle_detecte_une_ligne_mal_lue():
     brut = copy.deepcopy(FACTURES[0])
     brut["lignes"][0]["pu_ht"] = 349.97          # 394,97 mal lu
@@ -23,6 +29,7 @@ def test_controle_detecte_une_ligne_mal_lue():
     assert any("Σ lignes" in e for e in controle_arithmetique(f))
 
 
+@transcription
 def test_controle_detecte_un_ttc_faux():
     brut = copy.deepcopy(FACTURES[0])
     brut["ttc"] = 11246.60
@@ -30,6 +37,7 @@ def test_controle_detecte_un_ttc_faux():
     assert any("TTC" in e for e in controle_arithmetique(f))
 
 
+@transcription
 def test_validation_refuse_les_valeurs_invalides():
     brut = copy.deepcopy(FACTURES[0])
     brut["lignes"][0]["quantite"] = "six"
@@ -39,6 +47,7 @@ def test_validation_refuse_les_valeurs_invalides():
     assert len(erreurs) == 3
 
 
+@transcription
 def test_comparer_mesure_la_precision():
     verite, _ = valider(FACTURES[1])
     llm_brut = copy.deepcopy(FACTURES[1])
@@ -49,6 +58,7 @@ def test_comparer_mesure_la_precision():
     assert p == {"entete_ok": 6, "entete_total": 6, "lignes_ok": 2, "lignes_total": 3, "lignes_en_trop": 2}
 
 
+@extractions
 def test_extraction_complete_et_rapprochement():
     factures, _ = extraire_tout(appeler_llm=False)
     assert len(factures) == 6
@@ -64,6 +74,7 @@ def test_extraction_complete_et_rapprochement():
     assert fpvc["ref_produit"] == "PVC-FEN-CONF-04" and fpvc["prix_achat_ref"] == Decimal("379.44")
 
 
+@transcription
 def test_fournisseur_mal_lu_est_rapproche_mais_reste_a_verifier():
     brut = copy.deepcopy(FACTURES[4])
     brut["fournisseur"] = "MENUIS'OUEST"          # erreur réelle du LLM sur scan_Numérisation_20260392
