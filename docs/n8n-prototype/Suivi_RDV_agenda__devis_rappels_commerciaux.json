@@ -1,0 +1,489 @@
+{
+  "name": "Suivi RDV agenda → devis (rappels commerciaux)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 8 * * 1-5"
+            },
+            {
+              "field": "cronExpression",
+              "expression": "0 18 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "a7d85d70-277b-4a6d-b06f-1dbde233f174",
+      "name": "Matin 8h30 et soir 18h (lun-ven)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "cachedResultName": "Visites chantier (test)",
+          "mode": "id",
+          "value": "079aca1e87c1fb248c41e13dbdd8b7acf28cbb0f07a5320c851ce2b7dec66270@group.calendar.google.com"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $now.setZone(\"Europe/Paris\").minus({ days: 7 }).startOf(\"day\").toISO() }}",
+        "timeMax": "={{ $now.toISO() }}",
+        "options": {
+          "orderBy": "startTime",
+          "recurringEventHandling": "expand"
+        }
+      },
+      "id": "4a8331a8-d9f9-4387-b096-073c18c2b9f0",
+      "name": "Lire les RDV de l'agenda",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "6q2R9TWQSjIhdKCw",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appfA4pg9xg4kCVTH",
+          "cachedResultName": "Prodevis simulé — Les Ateliers Michel"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblsxADzvFxLYN49P",
+          "cachedResultName": "Devis"
+        },
+        "filterByFormula": "OR({ID événement agenda} != '', IS_AFTER({Date de création}, DATEADD(TODAY(), -40, 'days')))",
+        "options": {}
+      },
+      "id": "c5053646-a64a-4d05-81aa-71b905754cdb",
+      "name": "Lire les devis",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "iNAPuBcXVJE9P3m9",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appfA4pg9xg4kCVTH",
+          "cachedResultName": "Prodevis simulé — Les Ateliers Michel"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbloPcQYR6FX5Yxk1",
+          "cachedResultName": "Suivi RDV"
+        },
+        "options": {}
+      },
+      "id": "289f5e8b-32ab-4bba-8818-7b02ddee194e",
+      "name": "Lire le suivi des RDV",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "iNAPuBcXVJE9P3m9",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Classe chaque rendez-vous passé de l'agenda selon l'avancement de son devis.\n// Entrées : « Lire les RDV de l'agenda », « Lire les devis », « Lire le suivi des RDV ».\n// Sortie : 1 élément (le récapitulatif à envoyer) ou 0 si rien n'est en attente.\nconst FORM_URL = 'https://ineslmdi-dotcom.github.io/ateliers-michel/';\nconst N8N_URL = 'https://devisconformite.app.n8n.cloud';\nconst PREFIXE = /^\\s*(visite|rdv|rendez-vous|relev[ée])\\s*(de\\s+)?(chantier)?\\s*[—–:\\-]*\\s*/i;\n\nconst now = new Date();\nconst jour = (d) => new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);\nconst heureParis = Number((new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', hourCycle: 'h23' }).formatToParts(now).find((x) => x.type === 'hour') || {}).value);\nconst auj = jour(now);\nconst norm = (s) => String(s || '').normalize('NFD').replace(/\\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\\s+/g, ' ').trim();\nconst esc = (s) => String(s == null ? '' : s).replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst champs = (i) => (i && i.json && (i.json.fields || i.json)) || {};\nconst lire = (nom) => { try { return $(nom).all(); } catch (e) { return []; } };\n\nconst evenements = lire(\"Lire les RDV de l'agenda\").map((i) => i.json).filter((e) => e && e.id && e.status !== 'cancelled');\nconst devis = lire('Lire les devis').map(champs).filter((f) => f['N° devis'] || f['Client']);\nconst suivi = lire('Lire le suivi des RDV').map(champs).filter((f) => f['ID événement agenda']);\n\nconst devisParEvent = {};\ndevis.forEach((f) => { if (f['ID événement agenda']) devisParEvent[f['ID événement agenda']] = f; });\nconst suiviParEvent = {};\nsuivi.forEach((f) => { suiviParEvent[f['ID événement agenda']] = f; });\n\nconst FINI = ['Envoyé', 'Relancé', 'Signé', 'Refusé'];\nconst lignes = [];\n\nevenements.forEach((e) => {\n  const debut = new Date((e.start && (e.start.dateTime || e.start.date)) || 0);\n  if (!(debut.getTime() > 0) || debut > now) return; // seulement les RDV déjà passés\n  const dateRdv = jour(debut);\n  const titre = String(e.summary || 'Rendez-vous').trim();\n  const nomClient = titre.replace(PREFIXE, '').trim() || titre;\n  const desc = String(e.description || '').replace(/<[^>]+>/g, ' ');\n  const tel = ((desc.match(/(?:\\+33\\s?|0)[1-9](?:[\\s.\\-]?\\d{2}){4}/) || [])[0] || '').replace(/[\\s.\\-]/g, '');\n  const email = ((desc.match(/[^\\s@<>()\"']+@[^\\s@<>()\"']+\\.[a-z]{2,}/i) || [])[0] || '');\n  const morceaux = nomClient.split(/\\s+/);\n  const prenom = morceaux.length > 1 ? morceaux.slice(0, -1).join(' ') : '';\n  const nom = morceaux.length > 1 ? morceaux[morceaux.length - 1] : nomClient;\n  const age = Math.max(0, Math.round((new Date(auj) - new Date(dateRdv)) / 86400000));\n\n  // 1) Lien exact par l'identifiant de l'événement\n  let d = devisParEvent[e.id];\n  let aConfirmer = false;\n  // 2) Secours : même nom de client, devis créé à partir du jour du RDV\n  if (!d && norm(nom).length >= 3) {\n    d = devis.find((f) => !f['ID événement agenda'] && norm(f['Client']).split(' ').includes(norm(nom)) && String(f['Date de création'] || f['Date de visite'] || '9999') >= dateRdv);\n    aConfirmer = !!d;\n  }\n  const s = suiviParEvent[e.id];\n  if (s && s['Décision'] === 'Pas de devis à faire') return;\n\n  let etat;\n  if (d) {\n    if (FINI.includes(d['Statut'])) return;\n    etat = { code: 'jaune', ordre: 2, libelle: 'Devis ' + (d['N° devis'] || '') + ' à finaliser (' + (d['Statut'] || 'brouillon') + ')' + (aConfirmer ? ' · lien déduit du nom, à confirmer' : '') };\n  } else if (s && s['Décision'] === 'Relevé reçu') {\n    etat = { code: 'orange', ordre: 1, libelle: 'Relevé reçu : fiche en attente de votre validation (e-mail « [À VALIDER] »)' };\n  } else if (s && s['Décision'] === 'Fiche rejetée') {\n    return;\n  } else {\n    etat = { code: 'rouge', ordre: 0, libelle: 'Aucun relevé envoyé' };\n  }\n\n  const qs = (o) => Object.keys(o).filter((k) => o[k]).map((k) => k + '=' + encodeURIComponent(o[k])).join('&');\n  const q = qs({ nom, prenom, tel, email, adresse: String(e.location || ''), event_id: e.id, rdv_date: dateRdv, titre: titre.slice(0, 120) });\n  const qIgnorer = qs({ event_id: e.id, date: dateRdv, titre: titre.slice(0, 120) });\n  lignes.push({\n    ...etat, titre, nomClient, dateRdv, age,\n    heure: e.start && e.start.dateTime ? new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(debut) : '',\n    lieu: String(e.location || ''),\n    lienReleve: FORM_URL + '?' + q,\n    lienIgnorer: N8N_URL + '/webhook/rdv-sans-devis?' + qIgnorer,\n    lienAgenda: e.htmlLink || '',\n  });\n});\n\nif (!lignes.length) return [];\nlignes.sort((a, b) => a.ordre - b.ordre || a.dateRdv.localeCompare(b.dateRdv));\n\nconst couleurs = { rouge: ['#C62828', '🔴'], orange: ['#C96600', '🟠'], jaune: ['#9A7B00', '🟡'] };\nconst bouton = (href, txt, bg) => '<a href=\"' + esc(href) + '\" style=\"display:inline-block;background:' + bg + ';color:#fff;padding:7px 11px;border-radius:4px;text-decoration:none;font-size:13px;margin:4px 6px 0 0;\">' + txt + '</a>';\nconst fr = (iso) => iso.split('-').reverse().join('/');\nconst carte = (l) => {\n  const c = couleurs[l.code];\n  return '<div style=\"border-left:4px solid ' + c[0] + ';background:#fafafa;padding:10px 12px;margin:0 0 10px;\">' +\n    '<div><b>' + c[1] + ' ' + esc(l.nomClient) + '</b> · RDV du ' + fr(l.dateRdv) + (l.heure ? ' à ' + l.heure : '') +\n    (l.age >= 3 ? ' <span style=\"color:#C62828;font-weight:bold;\">· il y a ' + l.age + ' jours</span>' : (l.age > 0 ? ' · il y a ' + l.age + ' jour' + (l.age > 1 ? 's' : '') : \" · aujourd'hui\")) + '</div>' +\n    (l.lieu ? '<div style=\"color:#555;font-size:13px;\">📍 ' + esc(l.lieu) + '</div>' : '') +\n    '<div style=\"color:' + c[0] + ';font-size:13px;margin-top:2px;\">' + esc(l.libelle) + '</div>' +\n    '<div>' + (l.code === 'rouge' ? bouton(l.lienReleve, '📝 Faire le relevé', '#F27C00') : '') +\n    (l.code !== 'jaune' ? bouton(l.lienIgnorer, '🚫 Pas de devis à faire', '#777') : '') +\n    (l.lienAgenda ? ' <a href=\"' + esc(l.lienAgenda) + '\" style=\"font-size:12px;color:#1E6FBF;\">voir dans l\\'agenda</a>' : '') + '</div></div>';\n};\nconst nb = (code) => lignes.filter((l) => l.code === code).length;\nconst soir = heureParis >= 12;\nconst resume = [nb('rouge') ? nb('rouge') + ' sans relevé' : '', nb('orange') ? nb('orange') + ' à valider' : '', nb('jaune') ? nb('jaune') + ' devis à finaliser' : ''].filter(Boolean).join(' · ');\nconst html = '<div style=\"font-family:Arial,sans-serif;font-size:14px;color:#222;max-width:620px;\">' +\n  '<p>Bonjour,</p><p>' + (soir ? 'Bilan de la journée' : 'Avant de partir sur les chantiers') + ' : <b>' + lignes.length + ' rendez-vous</b> des 7 derniers jours attendent encore un devis.</p>' +\n  lignes.map(carte).join('') +\n  '<p style=\"color:#777;font-size:12px;margin-top:16px;\">« Faire le relevé » ouvre le formulaire déjà rempli avec les coordonnées de l\\'agenda : le devis restera lié à ce rendez-vous. « Pas de devis à faire » retire le rendez-vous des prochains rappels. Rappel envoyé à 8 h 30 et 18 h, du lundi au vendredi.</p></div>';\n\nreturn [{ json: {\n  sujet: (soir ? '🗓️ Bilan du jour' : '☀️ À faire ce matin') + ' : ' + lignes.length + ' RDV sans devis (' + resume + ')',\n  html,\n  nb_rdv: lignes.length,\n  rdv: lignes.map((l) => ({ client: l.nomClient, date: l.dateRdv, etat: l.code, lien_releve: l.lienReleve })),\n} }];\n"
+      },
+      "id": "20369fb3-f9ac-4ed1-9d09-f53c5e778577",
+      "name": "Classer les RDV et composer le rappel",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "sendTo": "ineslmdi@gmail.com",
+        "subject": "={{ $json.sujet }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "7c76c313-ef18-4805-b8a0-b5d27ccf1a97",
+      "name": "Envoyer le rappel au commercial",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        0
+      ],
+      "webhookId": "af024780-87e0-4c89-98c3-ad0c12b5847f",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "ajynmlr7MQxBQnpu",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "path": "rdv-sans-devis",
+        "responseMode": "responseNode",
+        "options": {
+          "ignoreBots": true
+        }
+      },
+      "id": "498f161b-1f68-4ef4-84f5-377b554391c6",
+      "name": "Bouton « Pas de devis à faire » (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        368
+      ],
+      "webhookId": "07b7fd8a-c636-40fa-9581-d41ca60552e5"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lien « Pas de devis à faire » cliqué depuis le rappel : on note la décision pour ne plus rappeler ce RDV.\nconst q = ($input.first().json.query) || {};\nconst id = String(q.event_id || '').trim();\nif (!/^[A-Za-z0-9_\\-@.]{3,200}$/.test(id)) {\n  return [{ json: { ok: false } }];\n}\nconst date = /^\\d{4}-\\d{2}-\\d{2}$/.test(String(q.date || '')) ? q.date : null;\nconst rec = {\n  'ID événement agenda': id,\n  'Rendez-vous': String(q.titre || '').replace(/[<>]/g, '').slice(0, 120),\n  'Décision': 'Pas de devis à faire',\n  'Marqué le': $now.setZone('Europe/Paris').toFormat('yyyy-MM-dd'),\n};\nif (date) rec['Date RDV'] = date;\nreturn [{ json: rec }];\n"
+      },
+      "id": "4aca30b2-d9ad-4360-ae97-aa985c879c67",
+      "name": "Vérifier le rendez-vous",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json[\"ID événement agenda\"] }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "470b01a1-6a3c-4e75-9cc1-6b5b99570ad2",
+      "name": "Lien valide ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appfA4pg9xg4kCVTH",
+          "cachedResultName": "Prodevis simulé — Les Ateliers Michel"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbloPcQYR6FX5Yxk1",
+          "cachedResultName": "Suivi RDV"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [
+            "ID événement agenda"
+          ],
+          "value": {}
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "id": "7d8c581c-546c-4f29-9238-6973e96dba08",
+      "name": "Noter « Pas de devis à faire »",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        304
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "iNAPuBcXVJE9P3m9",
+          "name": "Airtable Personal Access Token account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head><body style=\"font-family:Arial,sans-serif;max-width:480px;margin:40px auto;padding:0 16px;text-align:center;\"><div style=\"font-size:40px;\">✅</div><h2>C'est noté</h2><p>Ce rendez-vous ne figurera plus dans les rappels.</p><p style=\"color:#777;font-size:13px;\">Vous pouvez fermer cette page.</p></body></html>",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "id": "6c8b05bc-af5d-4d69-84b3-b0c8dac113c3",
+      "name": "Confirmer au commercial",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        960,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<html><head><meta charset=\"utf-8\"></head><body style=\"font-family:Arial,sans-serif;max-width:480px;margin:40px auto;text-align:center;\"><h2>Lien incomplet</h2><p>Rouvrez le bouton depuis le dernier e-mail de rappel.</p></body></html>",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "id": "5a043fee-3ee8-413a-bd73-add62cb7348e",
+      "name": "Lien incomplet",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        720,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Suivi RDV → devis\nChaque matin (8 h 30) et chaque soir (18 h), en semaine : lit les « Visite chantier » des 7 derniers jours dans Google Agenda, cherche le devis lié dans Airtable et envoie au commercial la liste des RDV encore sans devis.\n\n**Lien exact** : le bouton « Faire le relevé » ouvre le formulaire pré-rempli avec l'ID de l'événement ; le devis créé garde cet ID.\n**Agenda** : par défaut, l'agenda principal filtré sur « Visite chantier ». Pour un agenda dédié, changez l'agenda du 2e nœud et videz le filtre.\n\nL'agent n'écrit qu'au commercial, jamais au client.",
+        "height": 320,
+        "width": 560,
+        "color": 4
+      },
+      "id": "e9d2d722-f3ec-434c-8ef1-18c800666cd3",
+      "name": "Sticky Note 7fc8a609",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -416
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Matin 8h30 et soir 18h (lun-ven)": {
+      "main": [
+        [
+          {
+            "node": "Lire les RDV de l'agenda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire les RDV de l'agenda": {
+      "main": [
+        [
+          {
+            "node": "Lire les devis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire les devis": {
+      "main": [
+        [
+          {
+            "node": "Lire le suivi des RDV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire le suivi des RDV": {
+      "main": [
+        [
+          {
+            "node": "Classer les RDV et composer le rappel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classer les RDV et composer le rappel": {
+      "main": [
+        [
+          {
+            "node": "Envoyer le rappel au commercial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bouton « Pas de devis à faire » (webhook)": {
+      "main": [
+        [
+          {
+            "node": "Vérifier le rendez-vous",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vérifier le rendez-vous": {
+      "main": [
+        [
+          {
+            "node": "Lien valide ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lien valide ?": {
+      "main": [
+        [
+          {
+            "node": "Noter « Pas de devis à faire »",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lien incomplet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Noter « Pas de devis à faire »": {
+      "main": [
+        [
+          {
+            "node": "Confirmer au commercial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Europe/Paris",
+    "availableInMCP": true
+  },
+  "versionId": "c6b04919-f90d-4523-9800-f7db1dce0d32",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp",
+    "templateCredsSetupCompleted": true,
+    "instanceId": "01b0aaf53a59c2fa120fb8e2d5a5798969a806417fa113e294c667d5f192b504"
+  },
+  "nodeGroups": [
+    {
+      "id": "c34abdd5-091f-4e57-9d70-5730b25f7465",
+      "name": "Rappel des RDV sans devis",
+      "nodeIds": [
+        "4a8331a8-d9f9-4387-b096-073c18c2b9f0",
+        "c5053646-a64a-4d05-81aa-71b905754cdb",
+        "289f5e8b-32ab-4bba-8818-7b02ddee194e",
+        "20369fb3-f9ac-4ed1-9d09-f53c5e778577",
+        "7c76c313-ef18-4805-b8a0-b5d27ccf1a97"
+      ],
+      "description": "Agenda → devis Airtable → e-mail récapitulatif avec boutons au commercial"
+    },
+    {
+      "id": "954ba479-78e3-4d1b-8a55-06f2f2a43565",
+      "name": "Bouton « Pas de devis à faire »",
+      "nodeIds": [
+        "4aca30b2-d9ad-4360-ae97-aa985c879c67",
+        "470b01a1-6a3c-4e75-9cc1-6b5b99570ad2",
+        "7d8c581c-546c-4f29-9238-6973e96dba08",
+        "6c8b05bc-af5d-4d69-84b3-b0c8dac113c3",
+        "5a043fee-3ee8-413a-bd73-add62cb7348e"
+      ],
+      "description": "Note la décision dans la table Suivi RDV pour ne plus rappeler ce rendez-vous"
+    }
+  ],
+  "id": "Z8dVazEqhkSZ53FD",
+  "tags": []
+}

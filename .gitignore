@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Projet Ateliers Michel ---
+.DS_Store
+node_modules/
+front/dist/
+*.log
