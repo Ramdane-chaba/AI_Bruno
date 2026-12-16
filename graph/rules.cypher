@@ -162,3 +162,11 @@ RETURN f.nom AS fournisseur, f.cle AS cle, a.id AS accord, a.actif_declare AS ac
        a.actif_declare AND (a.date_fin IS NULL OR a.date_fin >= $date) AS actif,
        CASE WHEN a.date_fin IS NULL THEN null ELSE duration.inDays($date, a.date_fin).days END AS jours_restants
 ORDER BY fournisseur;
+
+// @nom: ouvrage_releve
+// @type: lecture
+// Désignation de Bruno (« Volet battant bois », « FEN-PVC-2V ») et son équivalent au catalogue, s'il existe.
+MATCH (o:OuvrageReleve {alias: $alias})
+OPTIONAL MATCH (o)-[c:CORRESPOND_A]->(p:Produit)
+RETURN o.alias AS alias, o.libelle AS libelle, o.categorie AS categorie, o.confiance AS confiance,
+       o.justification AS justification, p.ref AS ref_produit;

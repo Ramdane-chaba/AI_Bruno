@@ -6,9 +6,14 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from neo4j import Driver, GraphDatabase
+from neo4j.exceptions import AuthError, ServiceUnavailable
 
 ROOT = Path(__file__).resolve().parent.parent
 _driver: Driver | None = None
+
+
+class GrapheIndisponible(RuntimeError):
+    """Neo4j ne répond pas ou refuse la connexion (docker compose up -d ? variables NEO4J_* du .env ?)."""
 
 
 def driver() -> Driver:
@@ -26,8 +31,11 @@ def driver() -> Driver:
 
 def lire(cypher: str, **params) -> list[dict]:
     """Exécute une requête PARAMÉTRÉE en lecture et renvoie les lignes sous forme de dictionnaires."""
-    with driver().session() as session:
-        return session.execute_read(lambda tx: [r.data() for r in tx.run(cypher, **params)])
+    try:
+        with driver().session() as session:
+            return session.execute_read(lambda tx: [r.data() for r in tx.run(cypher, **params)])
+    except (ServiceUnavailable, AuthError) as e:
+        raise GrapheIndisponible(f"le graphe Neo4j ne répond pas : {type(e).__name__}") from e
 
 
 def ecrire(cypher: str, **params) -> list[dict]:
