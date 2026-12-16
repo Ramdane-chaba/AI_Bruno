@@ -21,6 +21,16 @@ class LLMIndisponible(RuntimeError):
     pass
 
 
+MESSAGES_HTTP = {
+    400: "requête refusée par le fournisseur (clé ou modèle invalide ?)",
+    401: "clé API refusée",
+    402: "crédits du projet épuisés : recharger le projet dans AI Studio (Billing) ou utiliser une clé gratuite",
+    403: "clé API sans droit sur ce modèle",
+    404: "modèle introuvable : vérifier LLM_MODEL",
+    429: "quota ou limite de débit atteint : réessayer plus tard",
+}
+
+
 def vision_json(image: Path, consigne: str, timeout: float = 60.0) -> dict:
     """Envoie l'image et la consigne au LLM, renvoie le JSON produit (sans le valider)."""
     load_dotenv(ROOT / ".env")
@@ -44,6 +54,8 @@ def vision_json(image: Path, consigne: str, timeout: float = 60.0) -> dict:
         },
         timeout=timeout,
     )
+    if r.status_code in MESSAGES_HTTP:
+        raise LLMIndisponible(f"{MESSAGES_HTTP[r.status_code]} (HTTP {r.status_code})")
     r.raise_for_status()
     texte = r.json()["candidates"][0]["content"]["parts"][0]["text"]
     return json.loads(texte)
