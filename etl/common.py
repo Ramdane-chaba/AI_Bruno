@@ -89,6 +89,17 @@ _FOURNISSEURS = {
 }
 
 
+def fournisseur_proche(nom: object, seuil: float = 0.85) -> tuple[str, str] | None:
+    """Fournisseur connu le plus proche d'un nom mal lu (OCR : « MENUIS'OUEST » -> Menuiz'Ouest). None si rien d'assez proche.
+
+    À n'utiliser que pour PROPOSER une correction, jamais pour l'appliquer en silence.
+    """
+    import difflib
+    k = norm_cle(nom)
+    proche = difflib.get_close_matches(k, list(_FOURNISSEURS), n=1, cutoff=seuil)
+    return _FOURNISSEURS[proche[0]] if proche else None
+
+
 def norm_fournisseur(nom: object) -> tuple[str, str] | None:
     """Renvoie (clé, nom affiché) ; None si le fournisseur est inconnu."""
     k = norm_cle(nom)

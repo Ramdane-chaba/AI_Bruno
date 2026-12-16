@@ -143,6 +143,12 @@ def regle_accords(cur, date_ref) -> list[dict]:
 
 def regle_achats(cur, date_ref) -> list[dict]:
     alertes = []
+    cur.execute("""SELECT f.numero, f.fichier_source, f.methode_extraction, f.controle FROM facture_fournisseur f
+                   WHERE f.statut_extraction <> 'ok'""")
+    for numero, fichier, methode, controle in cur.fetchall():
+        alertes.append(A("facture_extraction_a_verifier", "attention", "facture_fournisseur", numero,
+                         f"Facture {numero} ({fichier}) : lecture à confirmer par Bruno : {controle}.",
+                         f"extraction {methode} ; contrôle de cohérence"))
     cur.execute("""SELECT f.numero, fo.nom, f.date_facture, f.total_ht, f.mention, f.ecriture_compta_id, f.fichier_source,
                           EXISTS (SELECT 1 FROM accord a WHERE a.fournisseur_id = f.fournisseur_id AND a.actif AND a.date_fin >= f.date_facture)
                    FROM facture_fournisseur f JOIN fournisseur fo ON fo.id = f.fournisseur_id""")

@@ -52,7 +52,9 @@ def test_comparer_mesure_la_precision():
 def test_extraction_complete_et_rapprochement():
     factures, _ = extraire_tout(appeler_llm=False)
     assert len(factures) == 6
-    assert all(f["statut_extraction"] == "ok" for f in factures)
+    # avec la transcription : tout est ok ; avec le cache LLM : seule la correction proposée du fournisseur reste à confirmer
+    assert all(f["statut_extraction"] == "ok" or all("à confirmer" in e for e in f["erreurs_format"]) for f in factures)
+    assert all(f["fournisseur"] for f in factures)
     lignes = [l for f in factures for l in f["lignes"]]
     assert all(l["alias"] for l in lignes)                      # toutes les références sont reconnues
     # seuls les volets battants bois n'ont pas d'équivalent au référentiel
@@ -60,3 +62,14 @@ def test_extraction_complete_et_rapprochement():
     assert all(l["prix_achat_ref"] is not None for l in lignes)
     fpvc = next(l for f in factures if f["numero"] == "FA4288" for l in f["lignes"] if l["ref"] == "FENPVC2V")
     assert fpvc["ref_produit"] == "PVC-FEN-CONF-04" and fpvc["prix_achat_ref"] == Decimal("379.44")
+
+
+def test_fournisseur_mal_lu_est_rapproche_mais_reste_a_verifier():
+    brut = copy.deepcopy(FACTURES[4])
+    brut["fournisseur"] = "MENUIS'OUEST"          # erreur réelle du LLM sur scan_Numérisation_20260392
+    f, erreurs = valider(brut)
+    assert f["fournisseur"] == "menuiz-ouest" and f["fournisseur_nom"] == "Menuiz'Ouest"
+    assert erreurs and "à confirmer" in erreurs[0]
+    brut["fournisseur"] = "Scierie Dupont"
+    f, erreurs = valider(brut)
+    assert f["fournisseur"] is None and "inconnu" in erreurs[0]

@@ -193,7 +193,7 @@ def charger_factures(cur, ids: Ids) -> None:
             """INSERT INTO facture_fournisseur (fournisseur_id, numero, date_facture, total_ht, tva, ttc,
                statut_extraction, methode_extraction, mention, controle, fichier_source)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-            (ids.fournisseur(f["fournisseur_brut"]), f["numero"], f["date"], f["total_ht"], f["tva"], f["ttc"],
+            (ids.fournisseur(f.get("fournisseur_nom") or f["fournisseur_brut"]), f["numero"], f["date"], f["total_ht"], f["tva"], f["ttc"],
              f["statut_extraction"], f["methode_extraction"], f["mention"],
              "; ".join(f["erreurs_format"] + f["controle"]) or "OK", f["fichier_source"]))
         fid = cur.fetchone()[0]

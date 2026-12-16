@@ -24,7 +24,9 @@ import unicodedata
 from decimal import Decimal
 from pathlib import Path
 
-from etl.common import ALIAS_CSV, FACTURES_DIR, OUT, ROOT, norm_cle, norm_fournisseur, parse_date, parse_montant
+from etl.common import (
+    ALIAS_CSV, FACTURES_DIR, OUT, ROOT, fournisseur_proche, norm_cle, norm_fournisseur, parse_date, parse_montant,
+)
 
 TRANSCRIPTION = ROOT / "etl" / "factures_transcription_manuelle.json"
 CACHE_LLM = OUT / "factures_llm"
@@ -72,6 +74,7 @@ def valider(brut: dict) -> tuple[dict, list[str]]:
     facture = {
         "fournisseur_brut": (brut.get("fournisseur") or "").strip(),
         "fournisseur": (norm_fournisseur(brut.get("fournisseur")) or (None, None))[0],
+        "fournisseur_nom": (norm_fournisseur(brut.get("fournisseur")) or (None, None))[1],
         "numero": (brut.get("numero") or "").strip(),
         "date": d,
         "lignes": lignes,
@@ -80,7 +83,13 @@ def valider(brut: dict) -> tuple[dict, list[str]]:
         "mention": brut.get("mention_manuscrite"),
     }
     if facture["fournisseur"] is None:
-        erreurs.append(f"fournisseur inconnu « {facture['fournisseur_brut']} »")
+        proche = fournisseur_proche(facture["fournisseur_brut"])
+        if proche:
+            # correction PROPOSÉE : la facture reste « à vérifier » tant qu'un humain ne l'a pas confirmée
+            facture["fournisseur"], facture["fournisseur_nom"] = proche
+            erreurs.append(f"fournisseur lu « {facture['fournisseur_brut']} », rapproché de {proche[1]} : à confirmer")
+        else:
+            erreurs.append(f"fournisseur inconnu « {facture['fournisseur_brut']} »")
     if not facture["numero"]:
         erreurs.append("numéro absent")
     return facture, erreurs
@@ -115,11 +124,13 @@ def rapprocher_lignes(f: dict, alias: dict, tarifs: dict) -> None:
 
 def comparer(llm: dict, verite: dict) -> dict:
     """Précision d'une extraction LLM contre la transcription manuelle (champs exacts)."""
-    champs = ["fournisseur", "numero", "date", "total_ht", "tva", "ttc"]
-    ok_entete = sum(llm[c] == verite[c] for c in champs)
+    # lecture BRUTE du fournisseur (avant toute correction proposée), à la casse et à la ponctuation près
+    ok_entete = int(norm_cle(llm["fournisseur_brut"]) == norm_cle(verite["fournisseur_brut"]))
+    champs = ["numero", "date", "total_ht", "tva", "ttc"]
+    ok_entete += sum(llm[c] == verite[c] for c in champs)
     v_lignes = {(norm_cle(l["ref"]), l["quantite"], l["pu_ht"]) for l in verite["lignes"]}
     l_lignes = {(norm_cle(l["ref"]), l["quantite"], l["pu_ht"]) for l in llm["lignes"]}
-    return {"entete_ok": ok_entete, "entete_total": len(champs),
+    return {"entete_ok": ok_entete, "entete_total": len(champs) + 1,
             "lignes_ok": len(v_lignes & l_lignes), "lignes_total": len(v_lignes), "lignes_en_trop": len(l_lignes - v_lignes)}
 
 
@@ -135,7 +146,7 @@ def _charger_alias_tarifs() -> tuple[dict, dict]:
 
 
 def extraire_tout(appeler_llm: bool = False, force: bool = False) -> tuple[list[dict], list[str]]:
-    from etl.vision import LLMIndisponible, vision_json
+    from etl.vision import LLMIndisponible, modele_utilise, vision_json
 
     transcription = {_nfc(f["fichier"]): f for f in json.loads(TRANSCRIPTION.read_text(encoding="utf-8"))["factures"]}
     alias, tarifs = _charger_alias_tarifs()
@@ -145,7 +156,8 @@ def extraire_tout(appeler_llm: bool = False, force: bool = False) -> tuple[list[
         cache = CACHE_LLM / f"{image.stem}.json"
         if appeler_llm and (force or not cache.exists()):
             try:
-                cache.write_text(json.dumps(vision_json(image, CONSIGNE), ensure_ascii=False, indent=2), encoding="utf-8")
+                extraction = {"_modele": modele_utilise(), **vision_json(image, CONSIGNE)}
+                cache.write_text(json.dumps(extraction, ensure_ascii=False, indent=2), encoding="utf-8")
                 journal.append(f"{image.name} : extraction LLM mise en cache")
             except LLMIndisponible as e:
                 journal.append(f"{image.name} : LLM indisponible ({e})")
@@ -154,8 +166,9 @@ def extraire_tout(appeler_llm: bool = False, force: bool = False) -> tuple[list[
         verite_brute = transcription.get(_nfc(image.name))
         verite = valider(verite_brute)[0] if verite_brute else None
         if cache.exists():
-            facture, erreurs = valider(json.loads(cache.read_text(encoding="utf-8")))
-            facture["methode_extraction"] = "llm"
+            brut = json.loads(cache.read_text(encoding="utf-8"))
+            facture, erreurs = valider(brut)
+            facture["methode_extraction"] = f"llm:{brut.get('_modele', 'inconnu')}"
             if verite:
                 facture["precision"] = comparer(facture, verite)
         elif verite_brute:

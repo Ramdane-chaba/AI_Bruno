@@ -151,7 +151,7 @@ CREATE TABLE facture_fournisseur (
     tva                NUMERIC(12,2),
     ttc                NUMERIC(12,2),
     statut_extraction  TEXT NOT NULL,       -- ok | a_verifier
-    methode_extraction TEXT NOT NULL,       -- llm | transcription_manuelle
+    methode_extraction TEXT NOT NULL,       -- llm:<fournisseur>/<modèle> | transcription_manuelle
     mention            TEXT,                -- mention manuscrite ou tampon (« PAYÉ », « voir avoir »…)
     controle           TEXT,                -- détail du contrôle arithmétique
     fichier_source     TEXT NOT NULL,

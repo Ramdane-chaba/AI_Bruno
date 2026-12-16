@@ -95,6 +95,8 @@ def test_alertes_attendues(client):
         conn.commit()
     # les 3 anomalies citées par la piste 4 du LISEZ-MOI
     assert {"tva_reduite_sans_attestation", "heures_pose_depassees", "achat_hors_accord"} <= types
+    r = client.get("/alertes", params={"type": "facture_extraction_a_verifier"}).json()
+    assert all("à confirmer" in a["message"] for a in r["alertes"])
     r = client.get("/alertes", params={"type": "tva_reduite_sans_attestation"}).json()
     assert {a["objet_id"] for a in r["alertes"]} == {"D2026-099-PDF", "D2026-098-PDF"}
     r = client.get("/alertes", params={"type": "accord_expire"}).json()
