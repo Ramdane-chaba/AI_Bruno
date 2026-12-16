@@ -2,9 +2,9 @@
 
 Usage : python -m etl.run_all
 """
-from etl import clean_devis, clean_poses, load_sql, ocr_factures
+from etl import clean_devis, clean_poses, load_compta, load_sql, ocr_factures, rapprochement
 
-ETAPES = [clean_devis.main, clean_poses.main, ocr_factures.main]  # ocr : cache ou transcription, sans appel LLM
+ETAPES = [clean_devis.main, clean_poses.main, ocr_factures.main, load_compta.main, rapprochement.main]
 
 
 def main() -> None:

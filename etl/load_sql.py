@@ -177,8 +177,43 @@ def charger_factures(cur, ids: Ids) -> None:
                 (fid, l["ref"], l["designation"], l["quantite"], l["pu_ht"], l["alias"], l["ref_produit"], l["prix_achat_ref"]))
 
 
+def charger_compta(cur, ids: Ids) -> None:
+    """E3 : écritures comptables (etl/out/compta.csv). Mémorise l'id SQL de chaque ligne (ordre du CSV)."""
+    chemin = OUT / "compta.csv"
+    ids.compta = []
+    if not chemin.exists():
+        return
+    for e in lire_csv("compta.csv"):
+        cur.execute(
+            """INSERT INTO ecriture_compta (journal, date_ecriture, compte_num, compte_lib, piece_ref, libelle, debit, credit,
+               client_id, fournisseur_id, est_avoir, anomalie) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (e["journal"], e["date_ecriture"], e["compte_num"], e["compte_lib"], e["piece_ref"], e["libelle"],
+             e["debit"], e["credit"], ids.client(e["client_nom_brut"]) if e["client_nom_brut"] else None,
+             ids.fournisseur(e["fournisseur_brut"]) if e["fournisseur_brut"] else None,
+             bool_csv(e["est_avoir"]), e["anomalie"]))
+        ids.compta.append(cur.fetchone()[0])
+
+
+def charger_rapprochements(cur, ids: Ids) -> None:
+    """E3 : rapprochements calculés par etl/rapprochement.py."""
+    import json
+    chemin = OUT / "rapprochements.json"
+    if not chemin.exists():
+        return
+    r = json.loads(chemin.read_text(encoding="utf-8"))
+    for x in r["devis_ventes"]:
+        cur.execute("INSERT INTO rapprochement_devis_facture VALUES (%s,%s,%s,%s)",
+                    (x["devis_id"], x["piece_ref"], x["score"], x["methode"]))
+    for x in r["encaissements_ventes"]:
+        cur.execute("INSERT INTO rapprochement_encaissement VALUES (%s,%s,%s,%s)",
+                    (x["piece_ref_facture"], ids.compta[x["ligne_compta"]], x["score"], x["methode"]))
+    for x in r["factures_achats"]:
+        cur.execute("UPDATE facture_fournisseur SET ecriture_compta_id = %s WHERE fichier_source = %s",
+                    (ids.compta[x["ligne_compta"]], x["fichier_source"]))
+
+
 # Étapes supplémentaires, exécutées dans l'ordre après devis et poses.
-ETAPES_SUPPLEMENTAIRES: list = [charger_factures]
+ETAPES_SUPPLEMENTAIRES: list = [charger_factures, charger_compta, charger_rapprochements]
 
 
 def appliquer_sql(cur, fichier: Path) -> None:
@@ -199,7 +234,7 @@ def main() -> None:
             appliquer_sql(cur, DB_DIR / "views.sql")
         conn.commit()
         for t in ("produit", "regle", "accord", "fournisseur", "client", "produit_alias", "devis", "devis_ligne", "pose",
-                  "facture_fournisseur", "facture_fournisseur_ligne"):
+                  "facture_fournisseur", "facture_fournisseur_ligne", "ecriture_compta"):
             cur.execute(f"SELECT count(*) FROM {t}")
             print(f"{t:>15} : {cur.fetchone()[0]}")
 
