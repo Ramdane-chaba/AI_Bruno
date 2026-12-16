@@ -1,0 +1,62 @@
+"""Tests de l'extraction des factures scannées (E2)."""
+import copy
+import json
+from decimal import Decimal
+
+from etl.ocr_factures import TRANSCRIPTION, comparer, controle_arithmetique, extraire_tout, valider
+
+FACTURES = json.loads(TRANSCRIPTION.read_text(encoding="utf-8"))["factures"]
+
+
+def test_transcription_couvre_les_6_scans_et_reste_coherente():
+    assert len(FACTURES) == 6
+    for brut in FACTURES:
+        f, erreurs = valider(brut)
+        assert erreurs == [], (brut["fichier"], erreurs)
+        assert controle_arithmetique(f) == [], brut["fichier"]
+
+
+def test_controle_detecte_une_ligne_mal_lue():
+    brut = copy.deepcopy(FACTURES[0])
+    brut["lignes"][0]["pu_ht"] = 349.97          # 394,97 mal lu
+    f, _ = valider(brut)
+    assert any("Σ lignes" in e for e in controle_arithmetique(f))
+
+
+def test_controle_detecte_un_ttc_faux():
+    brut = copy.deepcopy(FACTURES[0])
+    brut["ttc"] = 11246.60
+    f, _ = valider(brut)
+    assert any("TTC" in e for e in controle_arithmetique(f))
+
+
+def test_validation_refuse_les_valeurs_invalides():
+    brut = copy.deepcopy(FACTURES[0])
+    brut["lignes"][0]["quantite"] = "six"
+    brut["date"] = "hier"
+    brut["fournisseur"] = "Inconnu SARL"
+    _, erreurs = valider(brut)
+    assert len(erreurs) == 3
+
+
+def test_comparer_mesure_la_precision():
+    verite, _ = valider(FACTURES[1])
+    llm_brut = copy.deepcopy(FACTURES[1])
+    llm_brut["lignes"][1]["quantite"] = 3                       # une ligne fausse
+    llm_brut["lignes"].append({"ref": "X", "designation": "inventée", "quantite": 1, "pu_ht": 10})
+    llm, _ = valider(llm_brut)
+    p = comparer(llm, verite)
+    assert p == {"entete_ok": 6, "entete_total": 6, "lignes_ok": 2, "lignes_total": 3, "lignes_en_trop": 2}
+
+
+def test_extraction_complete_et_rapprochement():
+    factures, _ = extraire_tout(appeler_llm=False)
+    assert len(factures) == 6
+    assert all(f["statut_extraction"] == "ok" for f in factures)
+    lignes = [l for f in factures for l in f["lignes"]]
+    assert all(l["alias"] for l in lignes)                      # toutes les références sont reconnues
+    # seuls les volets battants bois n'ont pas d'équivalent au référentiel
+    assert {l["alias"] for l in lignes if l["ref_produit"] is None} == {"vbbois"}
+    assert all(l["prix_achat_ref"] is not None for l in lignes)
+    fpvc = next(l for f in factures if f["numero"] == "FA4288" for l in f["lignes"] if l["ref"] == "FENPVC2V")
+    assert fpvc["ref_produit"] == "PVC-FEN-CONF-04" and fpvc["prix_achat_ref"] == Decimal("379.44")

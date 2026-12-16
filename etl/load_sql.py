@@ -155,8 +155,30 @@ def charger_poses(cur, ids: Ids) -> None:
              p["heures_prevues"], p["heures_reelles"], p["note"]))
 
 
-# Étapes supplémentaires (compta, factures, rapprochements) : ajoutées par les modules suivants.
-ETAPES_SUPPLEMENTAIRES: list = []
+def charger_factures(cur, ids: Ids) -> None:
+    """E2 : factures fournisseurs extraites (etl/out/factures.json)."""
+    import json
+    chemin = OUT / "factures.json"
+    if not chemin.exists():
+        return
+    for f in json.loads(chemin.read_text(encoding="utf-8")):
+        cur.execute(
+            """INSERT INTO facture_fournisseur (fournisseur_id, numero, date_facture, total_ht, tva, ttc,
+               statut_extraction, methode_extraction, mention, controle, fichier_source)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (ids.fournisseur(f["fournisseur_brut"]), f["numero"], f["date"], f["total_ht"], f["tva"], f["ttc"],
+             f["statut_extraction"], f["methode_extraction"], f["mention"],
+             "; ".join(f["erreurs_format"] + f["controle"]) or "OK", f["fichier_source"]))
+        fid = cur.fetchone()[0]
+        for l in f["lignes"]:
+            cur.execute(
+                """INSERT INTO facture_fournisseur_ligne (facture_id, ref_brute, designation, quantite, pu_ht, alias, ref_produit, prix_achat_ref)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (fid, l["ref"], l["designation"], l["quantite"], l["pu_ht"], l["alias"], l["ref_produit"], l["prix_achat_ref"]))
+
+
+# Étapes supplémentaires, exécutées dans l'ordre après devis et poses.
+ETAPES_SUPPLEMENTAIRES: list = [charger_factures]
 
 
 def appliquer_sql(cur, fichier: Path) -> None:
@@ -176,7 +198,8 @@ def main() -> None:
         if (DB_DIR / "views.sql").exists():
             appliquer_sql(cur, DB_DIR / "views.sql")
         conn.commit()
-        for t in ("produit", "regle", "accord", "fournisseur", "client", "produit_alias", "devis", "devis_ligne", "pose"):
+        for t in ("produit", "regle", "accord", "fournisseur", "client", "produit_alias", "devis", "devis_ligne", "pose",
+                  "facture_fournisseur", "facture_fournisseur_ligne"):
             cur.execute(f"SELECT count(*) FROM {t}")
             print(f"{t:>15} : {cur.fetchone()[0]}")
 

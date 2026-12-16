@@ -151,6 +151,8 @@ CREATE TABLE facture_fournisseur (
     tva                NUMERIC(12,2),
     ttc                NUMERIC(12,2),
     statut_extraction  TEXT NOT NULL,       -- ok | a_verifier
+    methode_extraction TEXT NOT NULL,       -- llm | transcription_manuelle
+    mention            TEXT,                -- mention manuscrite ou tampon (« PAYÉ », « voir avoir »…)
     controle           TEXT,                -- détail du contrôle arithmétique
     fichier_source     TEXT NOT NULL,
     ecriture_compta_id INTEGER REFERENCES ecriture_compta(id)
@@ -164,7 +166,8 @@ CREATE TABLE facture_fournisseur_ligne (
     quantite    NUMERIC(8,2),
     pu_ht       NUMERIC(10,2),
     alias       TEXT,
-    ref_produit TEXT REFERENCES produit(ref)
+    ref_produit TEXT REFERENCES produit(ref),
+    prix_achat_ref NUMERIC(10,2)          -- prix d'achat « tarifs perso » de Bruno pour comparaison
 );
 
 CREATE TABLE rapprochement_devis_facture (
