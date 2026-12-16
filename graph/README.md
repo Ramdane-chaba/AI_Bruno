@@ -23,6 +23,8 @@ python -m pytest tests/graph      # les tests d'intégration sont ignorés si Ne
 | `tools.py` | **contrat entre les lots** : `produit`, `eligibilite_tva`, `majorations`, `accord`, `ask` |
 | `ask.py` | question au référentiel : catalogue fermé d'outils, validation du plan du LLM, contrôle de la rédaction |
 | `llm.py` | appel texte au LLM (Groq ou Gemini), bâti sur le client de `etl/vision.py` |
+| `load_sql_graph.py` | clients, chantiers, devis et factures lus dans PostgreSQL et reliés au référentiel |
+| `eval/` | 10 questions de Bruno, 5 questions de contrôle, comparaison avec et sans graphe |
 
 ## Outils (`graph/tools.py`)
 
@@ -105,3 +107,27 @@ Limites de l'évaluation, à dire avec le résultat :
   les 5 questions de contrôle donnent une mesure moins flatteuse et plus honnête ;
 - le mode « sans graphe » reçoit le tableur entier (14 produits) : il tient dans le prompt. Avec un vrai catalogue de
   plusieurs milliers de références, ce ne serait plus possible.
+
+## Données de Bruno dans le graphe
+
+```bash
+python -m etl.run_all             # la base PostgreSQL doit être chargée
+python -m graph.load_graph        # le référentiel d'abord
+python -m graph.load_sql_graph    # puis clients, chantiers, devis et factures, lus dans la base (jamais modifiée)
+```
+
+`load_sql_graph.py` relie les faits à la connaissance : `Client ← Devis → OuvrageReleve → Produit → RegleTVA → TauxTVA`,
+et `Facture → Fournisseur → AccordCadre`. Il est idempotent, et un devis disparu de la base est retiré du graphe.
+
+Outils ajoutés à `graph/tools.py` (ajouts au contrat, rien n'est renommé) :
+
+| Outil | Ce qu'il renvoie |
+|---|---|
+| `constat_accords(a_la_date)` | accords actifs sans aucun achat, fournisseurs réels sans accord, et la phrase de synthèse |
+| `devis_client(nom)` | devis d'un client, ouvrage par ouvrage, avec l'équivalent catalogue et la règle de TVA |
+| `devis_taux_reduit_non_justifie()` | devis à 5,5 % contenant un ouvrage non justifiable (devis perdus compris, avec leur statut) |
+
+Constat rendu visible (au 16/12/2026) : les 4 accords-cadres actifs (K-Line, Deceuninck, Bubendorff, Somfy / Bubendorff)
+concernent des fournisseurs chez qui Bruno n'a **aucune** facture scannée ni écriture d'achat ; ses fournisseurs réels
+(KPRO Menuiseries, FenêtrAlu, Menuiz'Ouest, Leroy, Point P) n'ont **aucun** accord. Il apparaît dans
+`GET /referentiel/accords` (champ `constat`) et dans toute réponse de `ask` sur les accords.

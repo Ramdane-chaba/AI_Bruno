@@ -65,8 +65,14 @@ def lister_les_regles(type: Literal["tva", "majoration"] | None = None) -> dict:
 
 @router.get("/accords")
 def lister_les_accords(date: dt.date | None = Query(None, description="AAAA-MM-JJ ; par défaut aujourd'hui")) -> dict:
-    """Un accord est actif s'il est déclaré actif ET si sa date de fin n'est pas dépassée à la date demandée."""
+    """Un accord est actif s'il est déclaré actif ET si sa date de fin n'est pas dépassée à la date demandée.
+
+    `constat` croise les accords avec les achats réels de Bruno (factures scannées, journal d'achats) : il montre
+    les accords actifs sans aucun achat et les fournisseurs réels sans accord.
+    """
     jour = date or dt.date.today()
     accords = [{**a, "date_fin": a["date_fin"].to_native().isoformat() if a["date_fin"] is not None else None}
                for a in _graphe(rules.lire, "accords_a_la_date", date=jour)]
-    return {"date": jour.isoformat(), "total": len(accords), "actifs": sum(a["actif"] for a in accords), "accords": accords}
+    constat = _graphe(tools.constat_accords, jour)
+    return {"date": jour.isoformat(), "total": len(accords), "actifs": sum(a["actif"] for a in accords), "accords": accords,
+            "constat": {**constat, "a_la_date": jour.isoformat()}}
