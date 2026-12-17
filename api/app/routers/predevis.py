@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from pathlib import Path
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -232,6 +233,20 @@ def rejeter(predevis_id: int, corps: Rejet, conn: psycopg.Connection = Depends(g
 
 
 # ---------------------------------------------------------------- lecture
+
+DOSSIER_NOTES = Path(__file__).resolve().parents[3] / "Pack-Marine-Michel-MD5/3-Donnees-Ateliers-Michel-FICTIF/05-Notes-de-chantier"
+
+
+@router.get("/exemples")
+def exemples() -> list[dict]:
+    """Les notes de chantier du pack (lecture seule), pour la démonstration. Le bandeau « DONNÉES FICTIVES » est retiré."""
+    notes = []
+    for f in sorted(DOSSIER_NOTES.glob("*.txt")):
+        texte = f.read_text(encoding="utf-8")
+        lignes = [l for l in texte.splitlines() if not l.startswith("[DONNÉES FICTIVES")]
+        notes.append({"fichier": f.name, "notes": "\n".join(lignes).strip()})
+    return notes
+
 
 @router.get("")
 def lister(statut: str | None = Query(None, pattern="^(a_valider|valide|rejete)$"),

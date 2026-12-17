@@ -155,3 +155,10 @@ def test_llm_absent_message_clair(client, monkeypatch):
     monkeypatch.setattr(llm.llm_texte, "complete_json", panne)
     r = c.post("/predevis/extract", json={"notes": "fenetre"})
     assert r.status_code == 503 and "LLM_API_KEY" in r.json()["detail"]
+
+
+def test_exemples_de_notes(client):
+    c, _ = client
+    r = c.get("/predevis/exemples").json()
+    assert [n["fichier"] for n in r] == ["note_01.txt", "note_02.txt", "note_03.txt", "note_04.txt"]
+    assert r[0]["notes"].startswith("visite Gaudin") and "DONNÉES FICTIVES" not in r[0]["notes"]
