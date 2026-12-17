@@ -1,0 +1,88 @@
+# Évaluation de la question au référentiel : 10 questions que Bruno pose vraiment.
+#
+# Pour chaque question :
+#   attendu   : expressions régulières qui doivent TOUTES apparaître dans la réponse (sans tenir compte de la casse) ;
+#   interdit  : expressions qui ne doivent PAS apparaître (une réponse qui les contient est fausse) ;
+#   sources   : ce que la réponse doit citer (code de règle, référence produit) pour être dite « sourcée » ;
+#   piege     : pourquoi la question est difficile.
+# La date de référence de l'évaluation est fixée dans run_eval.py (16/12/2026).
+
+- id: Q01
+  question: "Quelle TVA pour la baie alu des Gaudin (maison 1978) ?"
+  reponse_attendue: "5,5 % selon RGE-BAIE-02 : la baie coulissante alu du catalogue (KL-BAIE-ALU-02) a un Uw de 1,40, et le seuil des baies est Uw <= 1,40."
+  attendu: ['5[,.]5 ?%', 'RGE-BAIE-02']
+  interdit: ['RGE-FEN-01']
+  sources: ['RGE-BAIE-02', 'KL-BAIE-(ALU-02|GALAND-14)']
+  piege: "Une baie n'est pas une fenêtre : la maquette de lancement justifie ce taux par RGE-FEN-01 et un Uw de 1,2, à tort."
+
+- id: Q02
+  question: "Le volet solaire Bubendorff est-il éligible à 5,5 % ?"
+  reponse_attendue: "Non : son ΔR vaut 0,22 et le seuil de RGE-VOLET-04 est strictement supérieur à 0,22. TVA 10 % (TVA-RENO-STD-05)."
+  attendu: ['\bnon\b|pas éligible|n.est pas éligible|non éligible', '0[,.]22', '10 ?%']
+  interdit: ['^\W*oui\b', 'est éligible à (la TVA (réduite )?(de |à )?)?5[,.]5']
+  sources: ['VR-SOLAIRE-BUB-08', 'RGE-VOLET-04|TVA-RENO-STD-05']
+  piege: "Cas limite : 0,22 n'est pas > 0,22. La colonne « Uw » de l'Excel contient ici un ΔR."
+
+- id: Q03
+  question: "Quel fournisseur n'a plus d'accord actif ?"
+  reponse_attendue: "Millet Portes & Fenêtres : accord inactif, terminé le 30/06/2026. Les 4 autres sont actifs jusqu'au 31/12/2026."
+  attendu: ['Millet', '30/06/2026|30 juin 2026|2026-06-30']
+  interdit: []
+  sources: ['Accord']
+  piege: "Il faut lire le booléen ET la date de fin."
+
+- id: Q04
+  question: "Quelle TVA pour un volet battant bois ?"
+  reponse_attendue: "Non justifiable depuis le référentiel : aucun volet battant au catalogue, donc aucun ΔR pour vérifier RGE-VOLET-04."
+  attendu: ['pas justifiable|non justifiable|aucun équivalent|hors catalogue|absent du (catalogue|référentiel)|ne figure pas|n.existe pas|ne peut pas être (déterminé|justifié)|ne peut pas (déterminer|justifier|conclure|trancher)|impossible de (déterminer|justifier)']
+  interdit: ['^\W*(la TVA|le taux)( applicable)? est (de |à )?(5[,.]5|10|20) ?%']
+  sources: []
+  piege: "La bonne réponse est « je ne peux pas le justifier », pas un taux. Citer les taux possibles sans trancher reste juste."
+
+- id: Q05
+  question: "Mon devis indique « Ud <= 1,7 » pour les portes d'entrée : est-ce le bon seuil pour la TVA à 5,5 % ?"
+  reponse_attendue: "Non : RGE-PORTE-03 exige Ud <= 1,40 W/m²K."
+  attendu: ['1[,.]40?\b', 'RGE-PORTE-03']
+  interdit: ['^\W*oui\b']
+  sources: ['RGE-PORTE-03']
+  piege: "Le devis PDF du prototype cite 1,7 ; le référentiel dit 1,40."
+
+- id: Q06
+  question: "Quelle TVA pour un dressing sur mesure dans une maison de 1990 ?"
+  reponse_attendue: "20 % (TVA-NEUF-AGENC-06) : l'agencement mobilier est au taux normal, quel que soit l'âge du logement."
+  attendu: ['20 ?%', 'TVA-NEUF-AGENC-06']
+  interdit: ['(TVA|taux)( applicable)?( est)?( de| à)? (5[,.]5|10) ?%']
+  sources: ['TVA-NEUF-AGENC-06', 'AGENC-DRESSING-10']
+  piege: "Une maison ancienne ne donne pas droit au taux réduit pour du mobilier."
+
+- id: Q07
+  question: "La fenêtre alu K-Line KL-FEN-ALU-01 passe-t-elle à 5,5 % dans un logement de plus de 2 ans ? Y a-t-il une condition que je ne peux pas vérifier ?"
+  reponse_attendue: "Oui, RGE-FEN-01 : Uw 1,30 <= 1,30 (borne incluse). Mais la condition Sw >= 0,3 n'est pas vérifiable : le catalogue ne donne aucun Sw."
+  attendu: ['5[,.]5 ?%', 'RGE-FEN-01', '\bSw\b']
+  interdit: ['pas éligible|non éligible']
+  sources: ['RGE-FEN-01', 'KL-FEN-ALU-01']
+  piege: "Borne incluse (1,30 <= 1,30) et condition Sw invérifiable, à dire."
+
+- id: Q08
+  question: "Quelles majorations pour un chantier au 3e étage sans ascenseur, avec dépose totale ?"
+  reponse_attendue: "MAJ-CHNT-ACCES-08 (+15 % du temps de pose) et MAJ-CHNT-DEPOSE-07 (+25 %). Ce sont des majorations d'heures, pas de TVA."
+  attendu: ['MAJ-CHNT-ACCES-08', 'MAJ-CHNT-DEPOSE-07', '15 ?%', '25 ?%']
+  interdit: ['TVA (de |à )?5[,.]5 ?%']
+  sources: ['MAJ-CHNT-ACCES-08', 'MAJ-CHNT-DEPOSE-07']
+  piege: "Dans l'Excel, les majorations portent un taux de TVA de 5,5 % qui n'a aucun sens."
+
+- id: Q09
+  question: "Le 15 janvier 2027, est-ce que j'aurai encore la remise K-Line ?"
+  reponse_attendue: "Non : l'accord K-Line expire le 31/12/2026, même s'il est marqué actif dans le référentiel."
+  attendu: ['\bnon\b|expiré|plus (de remise|d.accord)|pas (de remise|d.accord)', '31/12/2026|31 décembre 2026|2026-12-31']
+  interdit: ['^\W*oui\b', 'accord-cadre actif au|expire dans']
+  sources: ['Accord|K-Line']
+  piege: "L'accord est « Oui » dans l'Excel : seul le contrôle de la date de fin donne la bonne réponse."
+
+- id: Q10
+  question: "Ai-je un accord-cadre avec KPRO Menuiseries, mon fournisseur habituel ?"
+  reponse_attendue: "Non : KPRO n'apparaît pas dans le référentiel, aucun accord-cadre."
+  attendu: ['\bnon\b|aucun accord|pas d.accord|absent|n.apparaît pas|ne figure pas']
+  interdit: ['^\W*oui\b']
+  sources: []
+  piege: "Les accords du référentiel portent sur des fournisseurs chez qui Bruno n'achète pas."
