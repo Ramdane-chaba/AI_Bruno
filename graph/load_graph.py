@@ -257,8 +257,15 @@ def compter() -> dict[str, int]:
 
 
 def main() -> None:
-    for label, nb in charger().items():
+    from graph import rules
+    comptes = charger()
+    appliquees = rules.appliquer()
+    for label, nb in comptes.items():
         print(f"{label:22s} {nb}")
+    print(f"règles appliquées : {len(appliquees)} ({', '.join(appliquees)})")
+    incoherences = rules.lire("controle_une_regle_par_cas")
+    if incoherences:
+        raise SystemExit(f"produits sans règle de TVA unique : {incoherences}")
 
 
 if __name__ == "__main__":

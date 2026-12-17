@@ -1,0 +1,164 @@
+// =====================================================================================
+// Règles métier explicites du graphe (lot B, tâche B3).
+//
+// Chaque bloc commence par « // @nom: <identifiant> » et « // @type: ecriture | lecture ».
+//   - ecriture : relation CALCULÉE à partir des données du référentiel (python -m graph.load_graph les rejoue) ;
+//   - lecture  : requête PARAMÉTRÉE, appelée par graph/tools.py (jamais de Cypher construit à la main).
+// Aucun seuil, aucun taux, aucun pourcentage n'est écrit ici : ils viennent tous des nœuds du graphe.
+// =====================================================================================
+
+// @nom: nettoyage_des_relations_calculees
+// @type: ecriture
+// On repart de zéro à chaque passage : une valeur corrigée dans le référentiel change bien la conclusion.
+MATCH (:Produit)-[r:ELIGIBLE_A|NON_ELIGIBLE_A|SOUMIS_A|COUVERT_PAR]->()
+DELETE r;
+
+// @nom: role_des_regles_tva
+// @type: ecriture
+// Trois rôles : taux réduit (règle RGE avec seuil technique), taux normal (agencement, logement récent),
+// taux intermédiaire (rénovation qui ne passe pas le seuil RGE).
+MATCH (r:RegleTVA)
+SET r.role = CASE
+    WHEN exists((r)-[:EXIGE_SEUIL]->()) THEN 'taux_reduit'
+    WHEN r.famille = 'agencement' THEN 'taux_normal'
+    ELSE 'taux_intermediaire' END;
+
+// @nom: fabrication_interne
+// @type: ecriture
+// L'atelier de Bruno n'est pas un fournisseur externe : pas d'accord-cadre attendu.
+MATCH (f:Fournisseur)
+SET f.fabrication_interne = f.nom CONTAINS 'Atelier Michel';
+
+// @nom: produit_eligible_au_taux_reduit
+// @type: ecriture
+// Un produit est éligible à la règle RGE de sa famille si SA grandeur thermique (uw, ud ou delta_r, désignée par le
+// seuil) respecte le seuil. Les bornes sont celles du référentiel : « <= 1.30 » inclut 1,30 ; « > 0.22 » exclut 0,22.
+MATCH (p:Produit)-[:DANS_CATEGORIE]->(:Categorie)<-[:CONCERNE]-(r:RegleTVA {role: 'taux_reduit'})-[:EXIGE_SEUIL]->(s:SeuilThermique)
+WITH p, r, s, p[s.grandeur] AS valeur
+WHERE valeur IS NOT NULL AND CASE s.operateur
+    WHEN '<=' THEN valeur <= s.valeur
+    WHEN '<' THEN valeur < s.valeur
+    WHEN '>=' THEN valeur >= s.valeur
+    WHEN '>' THEN valeur > s.valeur
+    ELSE false END
+MERGE (p)-[e:ELIGIBLE_A]->(r)
+SET e.condition = 'logement de plus de 2 ans', e.grandeur = s.grandeur, e.valeur = valeur,
+    e.operateur = s.operateur, e.seuil = s.valeur;
+
+// @nom: produit_non_eligible_au_taux_reduit
+// @type: ecriture
+// Seuil non respecté, ou grandeur absente du catalogue : la règle RGE est écartée (avec le motif),
+// et le produit relève du taux intermédiaire de rénovation.
+MATCH (p:Produit)-[:DANS_CATEGORIE]->(:Categorie)<-[:CONCERNE]-(r:RegleTVA {role: 'taux_reduit'})-[:EXIGE_SEUIL]->(s:SeuilThermique)
+WHERE NOT (p)-[:ELIGIBLE_A]->(r)
+WITH p, r, s, p[s.grandeur] AS valeur
+MERGE (p)-[n:NON_ELIGIBLE_A]->(r)
+SET n.motif = CASE WHEN valeur IS NULL THEN 'valeur thermique absente du catalogue' ELSE 'seuil thermique non respecté' END,
+    n.grandeur = s.grandeur, n.valeur = valeur, n.operateur = s.operateur, n.seuil = s.valeur
+WITH p, n
+MATCH (repli:RegleTVA {role: 'taux_intermediaire'})
+MERGE (p)-[s2:SOUMIS_A {condition: 'logement de plus de 2 ans'}]->(repli)
+SET s2.motif = n.motif;
+
+// @nom: produit_sans_regle_rge
+// @type: ecriture
+// Catégorie qu'aucune règle RGE ne vise (famille « autre ») : taux intermédiaire, et on dit pourquoi.
+MATCH (p:Produit)-[:DANS_CATEGORIE]->(c:Categorie)
+WHERE c.famille <> 'agencement' AND NOT (p)-[:ELIGIBLE_A|SOUMIS_A]->()
+MATCH (repli:RegleTVA {role: 'taux_intermediaire'})
+MERGE (p)-[s:SOUMIS_A {condition: 'logement de plus de 2 ans'}]->(repli)
+SET s.motif = 'aucune règle RGE ne vise cette catégorie';
+
+// @nom: agencement_au_taux_normal
+// @type: ecriture
+// L'agencement mobilier (dressing, bibliothèque) est toujours au taux normal, quel que soit l'âge du logement.
+MATCH (p:Produit)-[:DANS_CATEGORIE]->(:Categorie {famille: 'agencement'})
+MATCH (r:RegleTVA {role: 'taux_normal'})
+MERGE (p)-[s:SOUMIS_A {condition: 'toujours'}]->(r)
+SET s.motif = 'agencement mobilier';
+
+// @nom: logement_recent_au_taux_normal
+// @type: ecriture
+// Dans un logement de moins de 2 ans, aucun taux réduit ni intermédiaire n'est possible.
+MATCH (p:Produit)-[:DANS_CATEGORIE]->(c:Categorie)
+WHERE c.famille <> 'agencement'
+MATCH (r:RegleTVA {role: 'taux_normal'})
+MERGE (p)-[s:SOUMIS_A {condition: 'logement de moins de 2 ans'}]->(r)
+SET s.motif = 'logement de moins de 2 ans';
+
+// @nom: produit_couvert_par_accord
+// @type: ecriture
+// Le lien dit seulement qu'un accord EXISTE pour le fournisseur du produit. Qu'il soit actif dépend de la date :
+// voir la requête « accord_a_la_date ».
+MATCH (p:Produit)-[:FOURNI_PAR]->(:Fournisseur)-[:A_ACCORD]->(a:AccordCadre)
+MERGE (p)-[:COUVERT_PAR]->(a);
+
+// @nom: controle_une_regle_par_cas
+// @type: lecture
+// Contrôle de cohérence : chaque produit doit avoir exactement une règle pour un logement ancien et une pour un
+// logement récent. La requête ne doit rien renvoyer.
+MATCH (p:Produit)
+OPTIONAL MATCH (p)-[e:ELIGIBLE_A|SOUMIS_A]->(:RegleTVA)
+WITH p, collect(e.condition) AS conditions
+WITH p, size([c IN conditions WHERE c IN ['logement de plus de 2 ans', 'toujours']]) AS ancien,
+        size([c IN conditions WHERE c IN ['logement de moins de 2 ans', 'toujours']]) AS recent
+WHERE ancien <> 1 OR recent <> 1
+RETURN p.ref AS ref, ancien, recent;
+
+// @nom: fiche_produit
+// @type: lecture
+MATCH (p:Produit {ref: $ref})-[:DANS_CATEGORIE]->(c:Categorie)
+MATCH (p)-[:FOURNI_PAR]->(f:Fournisseur)
+RETURN p.ref AS ref, p.designation AS designation, c.nom AS categorie, c.famille AS famille, f.nom AS fournisseur,
+       f.cle AS fournisseur_cle, p.dimensions_std AS dimensions_std, p.prix_achat_ht AS prix_achat_ht,
+       p.coef_marge AS coef_marge, p.prix_vente_ht AS prix_vente_ht, p.temps_pose_h AS temps_pose_h,
+       p.taux_horaire_ht AS taux_horaire_ht, p.uw AS uw, p.ud AS ud, p.delta_r AS delta_r,
+       p.source_catalogue AS source_catalogue;
+
+// @nom: tva_du_produit
+// @type: lecture
+// $conditions = ['logement de plus de 2 ans', 'toujours'] ou ['logement de moins de 2 ans', 'toujours'].
+MATCH (p:Produit {ref: $ref})-[e:ELIGIBLE_A|SOUMIS_A]->(r:RegleTVA)-[:IMPOSE_TAUX]->(t:TauxTVA)
+WHERE e.condition IN $conditions
+OPTIONAL MATCH (r)-[:EXIGE_MENTION]->(m:MentionObligatoire)
+OPTIONAL MATCH (r)-[:SOURCEE_PAR]->(s:SourceReglementaire)
+OPTIONAL MATCH (p)-[n:NON_ELIGIBLE_A]->(ecartee:RegleTVA)
+RETURN p.ref AS ref, p.source_catalogue AS source_catalogue, type(e) AS relation, e.condition AS condition,
+       e.motif AS motif, e.grandeur AS grandeur, e.valeur AS valeur, e.operateur AS operateur, e.seuil AS seuil,
+       r.code AS regle, r.role AS role, r.conditions_non_verifiables AS conditions_non_verifiables,
+       t.valeur AS taux, m.texte AS mention, s.nom AS source,
+       ecartee.code AS regle_ecartee, n.grandeur AS grandeur_ecartee, n.valeur AS valeur_ecartee,
+       n.operateur AS operateur_ecarte, n.seuil AS seuil_ecarte;
+
+// @nom: majorations_applicables
+// @type: lecture
+// Le seuil d'étage (2) est une donnée de la majoration, lue dans le référentiel.
+MATCH (m:Majoration)
+WHERE (m.type = 'depose' AND $depose_totale)
+   OR (m.type = 'acces' AND $sans_ascenseur AND $etage >= m.etage_min)
+   OR (m.type = 'centre' AND $hyper_centre)
+OPTIONAL MATCH (m)-[:EXIGE_MENTION]->(me:MentionObligatoire)
+OPTIONAL MATCH (m)-[:SOURCEE_PAR]->(s:SourceReglementaire)
+RETURN m.code AS code, m.pct AS pct, m.type AS type, m.condition AS condition, me.texte AS mention, s.nom AS source
+ORDER BY code;
+
+// @nom: accord_a_la_date
+// @type: lecture
+// Un accord est actif à la date $date s'il est déclaré actif ET si sa date de fin n'est pas dépassée.
+MATCH (f:Fournisseur {cle: $cle})
+OPTIONAL MATCH (f)-[:A_ACCORD]->(a:AccordCadre)
+RETURN f.nom AS fournisseur, f.cle AS cle, coalesce(f.fabrication_interne, false) AS fabrication_interne,
+       a.id AS accord, a.actif_declare AS actif_declare, a.remise_pct AS remise_pct, a.date_fin AS date_fin, a.note AS note,
+       a IS NOT NULL AND a.actif_declare AND (a.date_fin IS NULL OR a.date_fin >= $date) AS actif,
+       CASE WHEN a.date_fin IS NULL THEN null ELSE duration.inDays($date, a.date_fin).days END AS jours_restants;
+
+// @nom: accords_a_la_date
+// @type: lecture
+MATCH (f:Fournisseur)-[:A_ACCORD]->(a:AccordCadre)
+OPTIONAL MATCH (p:Produit)-[:FOURNI_PAR]->(f)
+WITH f, a, count(p) AS nb_produits_catalogue
+RETURN f.nom AS fournisseur, f.cle AS cle, a.id AS accord, a.actif_declare AS actif_declare, a.remise_pct AS remise_pct,
+       a.date_fin AS date_fin, nb_produits_catalogue,
+       a.actif_declare AND (a.date_fin IS NULL OR a.date_fin >= $date) AS actif,
+       CASE WHEN a.date_fin IS NULL THEN null ELSE duration.inDays($date, a.date_fin).days END AS jours_restants
+ORDER BY fournisseur;
