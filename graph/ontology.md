@@ -136,8 +136,9 @@ aucun équivalent : son nœud n'a pas de relation `CORRESPOND_A`, et toute quest
 
 ### 3.8 `MentionObligatoire` et `SourceReglementaire`
 
-Ce sont des nœuds, pas des propriétés, car plusieurs règles partagent la même source (`CGI Art. 278-0 bis A`
-pour les fenêtres et les portes) : on peut demander « quelles règles reposent sur cet article ? ».
+Ce sont des nœuds, pas des propriétés : la mention doit être recopiée telle quelle sur le devis, et la source
+est ce que cite chaque réponse du copilote. On peut ainsi demander « quelles règles reposent sur le CGI ? » ou
+« quelle mention pour cette règle ? » sans relire un texte libre.
 
 ## 4. Rattachement des règles aux catégories
 
