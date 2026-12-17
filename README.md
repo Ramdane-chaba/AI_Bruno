@@ -1,6 +1,6 @@
-# Copilot Bruno : le copilote web des Ateliers Michel
+# Copilote des Ateliers Michel
 
-Hackathon MD5 Data & IA. Copilot Bruno aide Bruno, gérant d'une entreprise de menuiserie (données fictives du pack),
+Hackathon MD5 Data & IA. Le copilote aide Bruno, gérant d'une entreprise de menuiserie (données fictives du pack),
 à préparer ses devis : il lit les notes de chantier, prépare une fiche chiffrée que Bruno corrige et valide, répond
 aux questions sur le référentiel (produits, TVA, accords fournisseurs) et signale les anomalies.
 
