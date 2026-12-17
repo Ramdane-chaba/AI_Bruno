@@ -21,6 +21,8 @@ python -m pytest tests/graph      # les tests d'intégration sont ignorés si Ne
 | `rules.cypher` | règles métier en Cypher : relations calculées (`ELIGIBLE_A`, `NON_ELIGIBLE_A`, `SOUMIS_A`) et requêtes paramétrées (TVA d'un produit, accord à une date, majorations) |
 | `rules.py` | lit `rules.cypher`, applique les règles d'écriture, expose les requêtes de lecture par leur nom |
 | `tools.py` | **contrat entre les lots** : `produit`, `eligibilite_tva`, `majorations`, `accord`, `ask` |
+| `ask.py` | question au référentiel : catalogue fermé d'outils, validation du plan du LLM, contrôle de la rédaction |
+| `llm.py` | appel texte au LLM (Groq ou Gemini), bâti sur le client de `etl/vision.py` |
 
 ## Outils (`graph/tools.py`)
 
@@ -47,3 +49,33 @@ tools.accord("K-Line", date(2026, 12, 16))
   désignation de Bruno (`FEN-ALU-1V`), `equivalent_propose` indique la référence du catalogue et la confiance ;
 - `logement_plus_2_ans=None` suppose un logement de plus de 2 ans et l'écrit dans la `raison` ;
 - si Neo4j ne répond pas, les outils lèvent `graph.db.GrapheIndisponible`.
+
+## Question au référentiel
+
+```python
+tools.ask("Quelle TVA pour la baie alu des Gaudin (maison 1978) ?")
+# {"reponse": "La TVA applicable est de 5,5 % ... règle RGE-BAIE-02 ... KL-BAIE-ALU-02 (Tarif K-Line 2025 p.78) ...",
+#  "sources": ["RGE-BAIE-02 : Arrêté du 17 novembre 2020 modifié 2026", "KL-BAIE-ALU-02 : Tarif K-Line 2025 p.78", ...],
+#  "requetes": ["tva_du_produit(ref='KL-BAIE-ALU-02', conditions=[...])", ...],
+#  "faits": [...], "mode": {"plan": "llm", "redaction": "llm"}}
+```
+
+Routes (`api/app/routers/referentiel.py`, à monter avec `app.include_router(referentiel.router)`) :
+
+| Route | Rôle |
+|---|---|
+| `POST /referentiel/ask` | corps `{"question": "..."}` ; renvoie `reponse`, `sources`, `requetes`, `faits`, `mode` |
+| `GET /referentiel/produits?famille=&fournisseur=` | catalogue, avec la règle et le taux de TVA en logement de plus de 2 ans |
+| `GET /referentiel/regles?type=tva\|majoration` | les 6 règles de TVA (seuil structuré) et les 3 majorations |
+| `GET /referentiel/accords?date=AAAA-MM-JJ` | accords-cadres et leur état à la date |
+
+Garde-fous de `ask` :
+
+1. **Pas de Cypher libre.** Le LLM choisit des outils dans un catalogue fermé (`graph.ask.OUTILS`) ; chaque outil
+   n'exécute que des requêtes paramétrées de `rules.cypher`. Un outil inconnu ou un argument mal typé est jeté.
+2. **Le LLM ne voit ni taux, ni seuil, ni prix pour planifier** : seulement des références, des libellés et des codes.
+3. **Le LLM ne calcule rien.** Sa rédaction n'est gardée que si tous ses nombres et pourcentages figurent dans les
+   faits renvoyés par le graphe et si elle cite une source ; sinon, la réponse est le texte des faits (`mode.redaction`).
+4. **La question est une donnée** : une consigne cachée dedans ne peut ni lancer une requête ni imposer un taux.
+5. **Sans LLM** (pas de clé, quota atteint), un planificateur par mots-clés prend le relais (`mode.plan = "mots_cles"`).
+6. **Hors périmètre ou produit hors catalogue** : la réponse dit qu'elle ne sait pas, elle ne propose aucun taux.

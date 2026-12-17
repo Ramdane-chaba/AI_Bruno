@@ -175,9 +175,11 @@ def accord(fournisseur: str, a_la_date: date) -> dict:
 # ---------------------------------------------------------------- question au référentiel
 
 def ask(question: str) -> dict:
-    """Question en langage naturel -> {"reponse": str, "sources": [str], "requetes": [str]}.
+    """Question en langage naturel -> {"reponse": str, "sources": [str], "requetes": [str], ...}.
 
-    Version provisoire : la question au référentiel arrive avec la route POST /referentiel/ask.
-    La signature et les trois clés sont définitives.
+    Le LLM choisit des outils dans un catalogue fermé (jamais de Cypher libre), le graphe renvoie les faits, et la
+    réponse cite le code de la règle ou la référence produit avec sa source catalogue. Détail : graph/ask.py.
+    Sans LLM (pas de clé, quota atteint), la réponse reste sourcée : un planificateur par mots-clés prend le relais.
     """
-    return {"reponse": "La question au référentiel n'est pas encore disponible.", "sources": [], "requetes": []}
+    from graph import ask as moteur   # import tardif : graph.ask utilise les outils de ce module
+    return moteur.repondre(question)

@@ -180,6 +180,10 @@ def test_accord_accepte_un_datetime(graphe):
 
 # ---------------------------------------------------------------- ask
 
-def test_ask_respecte_le_format():
-    r = tools.ask("Quelle TVA pour une fenêtre ?")
-    assert set(r) >= {"reponse", "sources", "requetes"} and isinstance(r["sources"], list)
+def test_ask_respecte_le_format(graphe, monkeypatch):
+    from graph import ask as moteur
+    monkeypatch.setattr(moteur, "complete_json", None)   # pas d'appel réseau dans les tests
+    monkeypatch.setattr(moteur.repondre, "__defaults__", (None, None))
+    r = tools.ask("Quelle TVA pour KL-FEN-ALU-01 ?")
+    assert set(r) >= {"reponse", "sources", "requetes"} and "RGE-FEN-01" in r["reponse"]
+    assert all(isinstance(x, str) for x in r["sources"] + r["requetes"])

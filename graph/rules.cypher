@@ -170,3 +170,53 @@ MATCH (o:OuvrageReleve {alias: $alias})
 OPTIONAL MATCH (o)-[c:CORRESPOND_A]->(p:Produit)
 RETURN o.alias AS alias, o.libelle AS libelle, o.categorie AS categorie, o.confiance AS confiance,
        o.justification AS justification, p.ref AS ref_produit;
+
+// @nom: liste_ouvrages
+// @type: lecture
+MATCH (o:OuvrageReleve)
+OPTIONAL MATCH (o)-[:CORRESPOND_A]->(p:Produit)
+RETURN o.alias AS alias, o.libelle AS libelle, o.categorie AS categorie, o.confiance AS confiance,
+       o.justification AS justification, p.ref AS ref_produit
+ORDER BY libelle;
+
+// @nom: liste_produits
+// @type: lecture
+// $famille et $fournisseur_cle sont facultatifs (null = pas de filtre). $conditions : voir « tva_du_produit ».
+MATCH (p:Produit)-[:DANS_CATEGORIE]->(c:Categorie)
+MATCH (p)-[:FOURNI_PAR]->(f:Fournisseur)
+WHERE ($famille IS NULL OR c.famille = $famille) AND ($fournisseur_cle IS NULL OR f.cle = $fournisseur_cle)
+OPTIONAL MATCH (p)-[e:ELIGIBLE_A|SOUMIS_A]->(r:RegleTVA)-[:IMPOSE_TAUX]->(t:TauxTVA)
+WHERE e.condition IN $conditions
+RETURN p.ref AS ref, p.designation AS designation, c.nom AS categorie, c.famille AS famille, f.nom AS fournisseur,
+       f.cle AS fournisseur_cle, p.dimensions_std AS dimensions_std, p.prix_achat_ht AS prix_achat_ht,
+       p.coef_marge AS coef_marge, p.prix_vente_ht AS prix_vente_ht, p.temps_pose_h AS temps_pose_h,
+       p.taux_horaire_ht AS taux_horaire_ht, p.uw AS uw, p.ud AS ud, p.delta_r AS delta_r,
+       p.source_catalogue AS source_catalogue, r.code AS regle_tva, t.valeur AS taux_tva
+ORDER BY ref;
+
+// @nom: liste_regles_tva
+// @type: lecture
+// $code est facultatif (null = toutes les règles).
+MATCH (r:RegleTVA)-[:IMPOSE_TAUX]->(t:TauxTVA)
+WHERE $code IS NULL OR r.code = $code
+OPTIONAL MATCH (r)-[:EXIGE_SEUIL]->(s:SeuilThermique)
+OPTIONAL MATCH (r)-[:EXIGE_MENTION]->(m:MentionObligatoire)
+OPTIONAL MATCH (r)-[:SOURCEE_PAR]->(src:SourceReglementaire)
+OPTIONAL MATCH (r)-[:CONCERNE]->(c:Categorie)
+WITH r, t, s, m, src, c ORDER BY c.nom
+WITH r, t, s, m, src, collect(c.nom) AS categories
+RETURN r.code AS code, 'tva' AS type, r.role AS role, r.categorie_regle AS categorie_regle, r.condition AS condition,
+       t.valeur AS taux_tva, s.grandeur AS grandeur, s.operateur AS operateur, s.valeur AS seuil, s.unite AS unite,
+       r.seuil_texte AS seuil_texte, categories, m.texte AS mention, src.nom AS source,
+       r.conditions_non_verifiables AS conditions_non_verifiables
+ORDER BY code;
+
+// @nom: liste_majorations
+// @type: lecture
+MATCH (m:Majoration)
+WHERE $code IS NULL OR m.code = $code
+OPTIONAL MATCH (m)-[:EXIGE_MENTION]->(me:MentionObligatoire)
+OPTIONAL MATCH (m)-[:SOURCEE_PAR]->(src:SourceReglementaire)
+RETURN m.code AS code, 'majoration' AS type, m.type AS declencheur, m.categorie_regle AS categorie_regle,
+       m.condition AS condition, m.pct AS majoration_pct, m.etage_min AS etage_min, me.texte AS mention, src.nom AS source
+ORDER BY code;
