@@ -20,11 +20,12 @@ export default function App() {
   return (
     <div className="app">
       <nav className="menu">
-        <div className="marque">Ateliers Michel</div>
+        <div className="marque">Copilot Bruno<span className="point">.</span></div>
+        <div className="marque-sous">Pré-devis, devis et alertes</div>
         {ONGLETS.map(([id, libelle]) => (
           <button key={id} className={'menu-item' + (id === onglet ? ' actif' : '')} onClick={() => aller(id)}>{libelle}</button>
         ))}
-        <div className="pied-menu">Copilote · données fictives</div>
+        <div className="pied-menu">Données fictives du pack</div>
       </nav>
       <main className="contenu"><Page aller={aller} /></main>
     </div>
