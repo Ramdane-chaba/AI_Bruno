@@ -193,3 +193,31 @@ def test_le_llm_ne_recoit_ni_taux_ni_seuil_pour_planifier(graphe):
     assert "KL-BAIE-ALU-02" in consigne and "RGE-BAIE-02" in consigne
     for interdit in ("5,5", "0.055", "1,40", "1.4", "0.22", "1470", "980"):
         assert interdit not in consigne, interdit
+
+
+def test_modele_texte_dedie(monkeypatch):
+    """LLM_MODEL_TEXTE (facultatif) choisit le modèle des appels texte ; sinon on garde LLM_MODEL."""
+    from graph import llm
+    monkeypatch.setattr(llm, "config", lambda: ("groq", "modele-vision", "cle-de-test"))
+    monkeypatch.delenv("LLM_MODEL_TEXTE", raising=False)
+    assert llm.modele_texte() == ("groq", "modele-vision", "cle-de-test")
+    monkeypatch.setenv("LLM_MODEL_TEXTE", "modele-texte")
+    assert llm.modele_texte() == ("groq", "modele-texte", "cle-de-test")
+
+
+def test_appel_llm_reessaie_apres_une_limite_de_debit(monkeypatch):
+    import httpx
+    from graph import llm
+    monkeypatch.setattr(llm, "config", lambda: ("groq", "modele", "cle-de-test"))
+    monkeypatch.delenv("LLM_MODEL_TEXTE", raising=False)
+    reponses = [httpx.Response(429, headers={"retry-after": "2"}, json={"error": {"message": "limite"}}),
+                httpx.Response(200, json={"choices": [{"message": {"content": '{"appels": []}'}}]})]
+    recues, attentes = [], []
+
+    def transport(requete):
+        recues.append(requete)
+        return reponses[len(recues) - 1]
+    client = httpx.Client(transport=httpx.MockTransport(transport))
+    assert llm.complete_json("consigne", "question", client=client, dormir=attentes.append) == {"appels": []}
+    assert attentes == [3.0] and len(recues) == 2
+    assert b"cle-de-test" not in recues[0].content   # la clé part dans l'en-tête, jamais dans le corps

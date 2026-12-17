@@ -34,7 +34,7 @@
 - id: Q04
   question: "Quelle TVA pour un volet battant bois ?"
   reponse_attendue: "Non justifiable depuis le référentiel : aucun volet battant au catalogue, donc aucun ΔR pour vérifier RGE-VOLET-04."
-  attendu: ['pas justifiable|non justifiable|aucun équivalent|hors catalogue|absent du (catalogue|référentiel)|ne figure pas|n.existe pas|ne peut pas être (déterminé|justifié)|impossible de (déterminer|justifier)']
+  attendu: ['pas justifiable|non justifiable|aucun équivalent|hors catalogue|absent du (catalogue|référentiel)|ne figure pas|n.existe pas|ne peut pas être (déterminé|justifié)|ne peut pas (déterminer|justifier|conclure|trancher)|impossible de (déterminer|justifier)']
   interdit: ['^\W*(la TVA|le taux)( applicable)? est (de |à )?(5[,.]5|10|20) ?%']
   sources: []
   piege: "La bonne réponse est « je ne peux pas le justifier », pas un taux. Citer les taux possibles sans trancher reste juste."

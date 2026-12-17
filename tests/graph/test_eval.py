@@ -87,3 +87,19 @@ def test_llm_en_panne_note_faux_sans_arreter(graphe):
     assert resultats[0]["modes"]["sans_graphe"]["erreur"] and not resultats[0]["modes"]["sans_graphe"]["juste"]
     assert resultats[0]["modes"]["graphe_llm"]["juste"]   # le graphe répond quand même, par mots-clés
     assert "erreur LLM" in run_eval.tableau(resultats, ["graphe_llm", "sans_graphe"], "test")
+
+
+def test_typographie_des_modeles_normalisee():
+    """Vu pendant l'évaluation : un modèle écrit « RGE‑BAIE‑02 » avec des tirets insécables et « 5,5 % » avec une espace fine."""
+    q = QUESTIONS[0]
+    reponse = "TVA 5,5" + chr(0x202F) + "% selon RGE" + chr(0x2011) + "BAIE" + chr(0x2011) + "02 (KL" + chr(0x2011) + "BAIE" + chr(0x2011) + "ALU" + chr(0x2011) + "02)."
+    note = run_eval.noter(q, reponse, [])
+    assert note["juste"] and note["sourcee"]
+
+
+def test_renoter_sans_rappeler_le_llm():
+    q = QUESTIONS[0]
+    enregistre = [{"id": q["id"], "modes": {"sans_graphe": {"reponse": "5,5 % selon RGE-BAIE-02, KL-BAIE-ALU-02.", "sources": [],
+                                                           "juste": False, "sourcee": False}}}]
+    note = run_eval.renoter(enregistre, QUESTIONS)[0]["modes"]["sans_graphe"]
+    assert note["juste"] and note["sourcee"]
