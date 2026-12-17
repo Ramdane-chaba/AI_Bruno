@@ -1,0 +1,37 @@
+# Déploiement de l'API sur Render (Blueprint) : New > Blueprint > ce dépôt.
+# Les valeurs secrètes (sync: false) se saisissent dans le tableau de bord Render, jamais ici.
+services:
+  - type: web
+    name: copilote-ateliers-michel-api
+    runtime: python
+    plan: free
+    # CHARGER_DONNEES=oui : le build charge aussi la base et le graphe (ETL, référentiel, données de Bruno).
+    # À mettre pour le premier déploiement seulement, puis à repasser à « non » : l'ETL recrée le schéma SQL
+    # et efface les pré-devis et devis créés par le copilote.
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      if [ "$CHARGER_DONNEES" = "oui" ]; then
+      python -m etl.run_all && python -m graph.load_graph && python -m graph.load_sql_graph; fi
+    startCommand: uvicorn api.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: CHARGER_DONNEES
+        value: oui
+      - key: DATABASE_URL          # Supabase : chaîne « Session pooler » (IPv4)
+        sync: false
+      - key: NEO4J_URI             # Aura : neo4j+s://xxxx.databases.neo4j.io
+        sync: false
+      - key: NEO4J_USER
+        sync: false
+      - key: NEO4J_PASSWORD
+        sync: false
+      - key: LLM_PROVIDER
+        value: groq
+      - key: LLM_MODEL
+        value: ""
+      - key: LLM_API_KEY
+        sync: false
+      - key: CORS_ORIGINS          # l'URL Vercel du front, ex. https://copilote-ateliers-michel.vercel.app
+        sync: false
