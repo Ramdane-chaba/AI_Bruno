@@ -18,15 +18,6 @@ export function Etat({ chargement, erreur }) {
   return null
 }
 
-export function Carte({ titre, valeur, alerte, aide }) {
-  return (
-    <div className={'carte-kpi' + (alerte ? ' alerte' : '')} title={aide}>
-      <div className="kpi-titre">{titre}</div>
-      <div className="kpi-valeur">{valeur}</div>
-    </div>
-  )
-}
-
 export function Gravite({ g }) {
   return <span className={'badge ' + g}>{g}</span>
 }
