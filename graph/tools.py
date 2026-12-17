@@ -172,6 +172,56 @@ def accord(fournisseur: str, a_la_date: date) -> dict:
             "alerte": alerte, "accord": l["accord"], "remise_negociee_pct": l["remise_pct"], "jours_restants": jours}
 
 
+# ---------------------------------------------------------------- données de Bruno (ajouts au contrat)
+
+def _natif(ligne: dict) -> dict:
+    """Dates Neo4j -> dates Python."""
+    return {k: (v.to_native() if hasattr(v, "to_native") else v) for k, v in ligne.items()}
+
+
+def constat_accords(a_la_date: date | None = None) -> dict:
+    """Les accords-cadres couvrent-ils les fournisseurs chez qui Bruno achète vraiment ?
+
+    Croise les accords du référentiel avec les factures scannées et le journal d'achats (chargés par
+    `python -m graph.load_sql_graph`). `donnees_achats` vaut False tant que ces données ne sont pas dans le graphe :
+    dans ce cas, aucun constat n'est tiré (`phrase` vaut None).
+    """
+    jour = a_la_date or date.today()
+    lignes = [_natif(l) for l in rules.lire("accords_et_achats", date=jour)]
+    actifs = [l for l in lignes if l["accord_actif"]]
+    reels = [l for l in lignes if l["fournisseur_reel"]]
+    sans_achat = [l["fournisseur"] for l in actifs if not l["fournisseur_reel"]]
+    sans_accord = [{"fournisseur": l["fournisseur"], "nb_factures": l["nb_factures"], "nb_ecritures_achat": l["nb_ecritures_achat"]}
+                   for l in reels if not l["accord_actif"]]
+    phrase = None
+    if reels:
+        couverts = len(reels) - len(sans_accord)
+        phrase = (f"Au {_fr_date(jour)}, {len(sans_achat)} des {len(actifs)} accords-cadres actifs concernent des fournisseurs "
+                  f"chez qui Bruno n'a aucun achat ({', '.join(sans_achat) or 'aucun'}). "
+                  f"Sur ses {len(reels)} fournisseurs réels, {couverts} ont un accord actif ; sans accord : "
+                  + ", ".join(f"{s['fournisseur']} ({s['nb_factures']} facture(s) scannée(s), {s['nb_ecritures_achat']} écriture(s) d'achat)"
+                              for s in sans_accord) + ".")
+    return {"a_la_date": jour, "donnees_achats": bool(reels), "accords_actifs": [l["fournisseur"] for l in actifs],
+            "accords_actifs_sans_achat": sans_achat, "fournisseurs_reels_sans_accord": sans_accord, "phrase": phrase}
+
+
+def devis_client(nom: str) -> list[dict]:
+    """Devis d'un client, ouvrage par ouvrage, avec l'équivalent catalogue et la règle de TVA (logement de plus de 2 ans).
+
+    Une ligne par (devis, ouvrage). `ref_produit` et `regle_tva` valent None quand l'ouvrage n'a aucun équivalent.
+    """
+    from etl.common import norm_client
+    cle = norm_client(nom)
+    if not cle:
+        return []
+    return [_natif(l) for l in rules.lire("devis_du_client", client=cle, conditions=CONDITIONS_ANCIEN)]
+
+
+def devis_taux_reduit_non_justifie() -> list[dict]:
+    """Devis au taux réduit contenant un ouvrage que le référentiel ne permet pas de justifier (règle pour les anomalies)."""
+    return rules.lire("devis_taux_reduit_non_justifie")
+
+
 # ---------------------------------------------------------------- question au référentiel
 
 def ask(question: str) -> dict:

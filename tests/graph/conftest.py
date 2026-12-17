@@ -17,3 +17,16 @@ def graphe():
     comptes = load_graph.charger()
     rules.appliquer()
     return comptes
+
+
+@pytest.fixture(scope="session")
+def graphe_bruno(graphe):
+    """Le graphe enrichi des données de Bruno, lues dans PostgreSQL (`python -m etl.run_all`). Ignoré sans base chargée."""
+    from graph import load_sql_graph
+    try:
+        donnees = load_sql_graph.lire_sql()
+    except Exception as e:   # base arrêtée, non chargée ou DATABASE_URL absent
+        pytest.skip(f"PostgreSQL non chargé : {type(e).__name__}")
+    if not donnees["devis"]:
+        pytest.skip("PostgreSQL vide (python -m etl.run_all)")
+    return load_sql_graph.charger(donnees)

@@ -220,3 +220,64 @@ OPTIONAL MATCH (m)-[:SOURCEE_PAR]->(src:SourceReglementaire)
 RETURN m.code AS code, 'majoration' AS type, m.type AS declencheur, m.categorie_regle AS categorie_regle,
        m.condition AS condition, m.pct AS majoration_pct, m.etage_min AS etage_min, me.texte AS mention, src.nom AS source
 ORDER BY code;
+
+// =====================================================================================
+// Données de Bruno (chargées par graph/load_sql_graph.py à partir de la base SQL)
+// =====================================================================================
+
+// @nom: fournisseur_reel_de_bruno
+// @type: ecriture
+// Un fournisseur est « réel » si Bruno a au moins une facture scannée ou une écriture d'achat chez lui.
+MATCH (f:Fournisseur)
+OPTIONAL MATCH (fa:Facture)-[:EMISE_PAR]->(f)
+WITH f, count(fa) AS nb_factures
+SET f.nb_factures = nb_factures,
+    f.fournisseur_reel = nb_factures > 0 OR coalesce(f.nb_ecritures_achat, 0) > 0;
+
+// @nom: accords_et_achats
+// @type: lecture
+// Pour chaque fournisseur : a-t-il un accord actif à la date $date, et Bruno achète-t-il chez lui ?
+MATCH (f:Fournisseur)
+OPTIONAL MATCH (f)-[:A_ACCORD]->(a:AccordCadre)
+OPTIONAL MATCH (p:Produit)-[:FOURNI_PAR]->(f)
+WITH f, a, count(p) AS nb_produits_catalogue
+RETURN f.nom AS fournisseur, f.cle AS cle, coalesce(f.fabrication_interne, false) AS fabrication_interne,
+       a.id AS accord, a.remise_pct AS remise_pct, a.date_fin AS date_fin,
+       a IS NOT NULL AND a.actif_declare AND (a.date_fin IS NULL OR a.date_fin >= $date) AS accord_actif,
+       coalesce(f.nb_factures, 0) AS nb_factures, coalesce(f.nb_ecritures_achat, 0) AS nb_ecritures_achat,
+       coalesce(f.fournisseur_reel, false) AS fournisseur_reel, nb_produits_catalogue
+ORDER BY fournisseur;
+
+// @nom: devis_du_client
+// @type: lecture
+// Du client à la règle de TVA, en passant par le devis, l'ouvrage relevé et le produit du catalogue.
+MATCH (c:Client) WHERE c.nom_normalise CONTAINS $client
+MATCH (d:Devis)-[:POUR_CLIENT]->(c) WHERE d.doublon_de IS NULL
+OPTIONAL MATCH (d)-[:CONCERNE_CHANTIER]->(ch:Chantier)
+OPTIONAL MATCH (d)-[l:CONTIENT]->(o:OuvrageReleve)
+OPTIONAL MATCH (o)-[k:CORRESPOND_A]->(p:Produit)
+OPTIONAL MATCH (p)-[e:ELIGIBLE_A|SOUMIS_A]->(r:RegleTVA)-[:IMPOSE_TAUX]->(t:TauxTVA) WHERE e.condition IN $conditions
+RETURN c.nom AS client, d.id AS devis, d.date_devis AS date_devis, d.statut AS statut, d.montant_ht AS montant_ht,
+       d.taux_tva AS taux_tva_devis, ch.lieu AS lieu, o.libelle AS ouvrage, l.quantite AS quantite, p.ref AS ref_produit,
+       k.confiance AS confiance, r.code AS regle_tva, t.valeur AS taux_tva_regle
+ORDER BY devis, ouvrage;
+
+// @nom: devis_taux_reduit_non_justifie
+// @type: lecture
+// Devis au taux réduit qui contiennent un ouvrage que le référentiel ne permet pas de justifier à ce taux :
+// soit l'ouvrage n'a aucun équivalent au catalogue, soit son produit n'est éligible à aucune règle RGE.
+MATCH (:RegleTVA {role: 'taux_reduit'})-[:IMPOSE_TAUX]->(t:TauxTVA)
+WITH collect(DISTINCT t.valeur) AS taux_reduits
+MATCH (d:Devis)-[:CONTIENT]->(o:OuvrageReleve)
+WHERE d.taux_tva IN taux_reduits AND d.doublon_de IS NULL
+  AND NOT (o)-[:CORRESPOND_A]->(:Produit)-[:ELIGIBLE_A]->(:RegleTVA)
+OPTIONAL MATCH (d)-[:POUR_CLIENT]->(c:Client)
+WITH d, c, o ORDER BY o.libelle
+RETURN d.id AS devis, c.nom AS client, d.statut AS statut, d.taux_tva AS taux_tva, collect(DISTINCT o.libelle) AS ouvrages_non_justifies
+ORDER BY devis;
+
+// @nom: liste_clients
+// @type: lecture
+MATCH (c:Client)
+RETURN c.id AS id, c.nom AS nom, c.nom_normalise AS nom_normalise, c.type_client AS type_client
+ORDER BY nom;
