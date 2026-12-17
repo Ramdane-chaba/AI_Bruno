@@ -19,13 +19,16 @@ __all__ = ["LLMIndisponible", "complete_json"]
 
 
 def complete_json(systeme: str, utilisateur: str, timeout: float = 40.0, client: httpx.Client | None = None,
-                  dormir=time.sleep) -> dict:
-    """Envoie une consigne système et un message utilisateur, renvoie le JSON produit (sans le valider)."""
+                  dormir=time.sleep, tentatives: int = TENTATIVES_429, attente_max: float = ATTENTE_MAX_S) -> dict:
+    """Envoie une consigne système et un message utilisateur, renvoie le JSON produit (sans le valider).
+
+    `tentatives` et `attente_max` règlent la patience face aux limites de débit (l'évaluation attend plus longtemps).
+    """
     provider, model, key = config()
     http = client or httpx.Client(timeout=timeout)
 
     def envoyer() -> httpx.Response:
-        for tentative in range(TENTATIVES_429):
+        for tentative in range(tentatives):
             if provider == "groq":
                 r = http.post(GROQ_URL, headers={"Authorization": f"Bearer {key}"}, json={
                     "model": model, "temperature": 0, "response_format": {"type": "json_object"},
@@ -36,9 +39,9 @@ def complete_json(systeme: str, utilisateur: str, timeout: float = 40.0, client:
                                   "system_instruction": {"parts": [{"text": systeme}]},
                                   "contents": [{"parts": [{"text": utilisateur}]}],
                                   "generationConfig": {"responseMimeType": "application/json", "temperature": 0}})
-            if r.status_code != 429 or tentative == TENTATIVES_429 - 1:
+            if r.status_code != 429 or tentative == tentatives - 1:
                 return r
-            dormir(min(attente_429(r) + 1, ATTENTE_MAX_S))
+            dormir(min(attente_429(r) + 1, attente_max))
         return r
 
     try:

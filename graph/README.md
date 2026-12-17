@@ -79,3 +79,29 @@ Garde-fous de `ask` :
 4. **La question est une donnée** : une consigne cachée dedans ne peut ni lancer une requête ni imposer un taux.
 5. **Sans LLM** (pas de clé, quota atteint), un planificateur par mots-clés prend le relais (`mode.plan = "mots_cles"`).
 6. **Hors périmètre ou produit hors catalogue** : la réponse dit qu'elle ne sait pas, elle ne propose aucun taux.
+
+## Évaluation sur 10 questions
+
+```bash
+python -m graph.eval.run_eval              # 3 modes ; 2 appellent le LLM (plusieurs minutes avec une clé Groq gratuite)
+python -m graph.eval.run_eval --sans-llm   # graphe seul, sans clé : quelques secondes
+python -m graph.eval.run_eval --controle   # 5 questions de contrôle
+```
+
+- `eval/questions.yaml` : 10 questions de Bruno, avec la réponse attendue, les expressions attendues et interdites,
+  les sources à citer et le piège de chaque question.
+- `eval/questions_controle.yaml` : 5 questions écrites après la mise au point, jamais utilisées pour régler le
+  planificateur ni la notation. Elles servent à vérifier que le score principal n'est pas un sur-ajustement.
+- `eval/run_eval.py` compare trois modes : **graphe + LLM**, **graphe seul** (planificateur par mots-clés) et
+  **sans graphe** (le LLM seul, avec les 3 onglets du tableur collés dans le prompt).
+- La notation est faite par du code (expressions régulières), pas par un LLM : elle se rejoue à l'identique.
+- Les résultats sont écrits dans `eval/out/` (non versionné) : un tableau Markdown et le détail en JSON
+  (réponse, sources, outils appelés, durée, motif de chaque échec).
+
+Limites de l'évaluation, à dire avec le résultat :
+
+- 10 questions, c'est peu : le tableau montre des cas, il ne mesure pas un taux d'erreur ;
+- le planificateur par mots-clés et deux règles de notation ont été ajustés en regardant ces 10 questions ;
+  les 5 questions de contrôle donnent une mesure moins flatteuse et plus honnête ;
+- le mode « sans graphe » reçoit le tableur entier (14 produits) : il tient dans le prompt. Avec un vrai catalogue de
+  plusieurs milliers de références, ce ne serait plus possible.

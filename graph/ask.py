@@ -212,6 +212,8 @@ def _bool_ou_none(v) -> bool | None:
 
 
 def _entier(v) -> int | None:
+    if isinstance(v, str) and v.strip().isdigit():   # un LLM écrit parfois "3" au lieu de 3
+        v = int(v.strip())
     return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 60 else None
 
 
@@ -243,7 +245,9 @@ OUTILS: dict[str, dict] = {
         "description": "Tous les accords-cadres : lesquels sont actifs, expirés ou près d'expirer à une date (null = aujourd'hui).",
         "arguments": {"date_ref": _date}, "requis": [], "executer": _liste_accords},
     "majorations_chantier": {
-        "description": "Majorations du temps de pose selon le chantier (dépose totale, étage, ascenseur, hyper-centre ou zone ABF).",
+        "description": ("Majorations du temps de pose selon le chantier. Renseigne les QUATRE arguments : depose_totale (true/false), "
+                        "etage (numéro de l'étage, entier, null si inconnu), sans_ascenseur (true si le chantier est sans ascenseur), "
+                        "hyper_centre (true en hyper-centre ou zone ABF)."),
         "arguments": {"depose_totale": _bool_ou_none, "etage": _entier, "sans_ascenseur": _bool_ou_none, "hyper_centre": _bool_ou_none},
         "requis": [], "executer": _majorations_chantier},
     "detail_regle": {
@@ -267,7 +271,12 @@ def valider_plan(brut: object) -> list[tuple[str, dict]]:
             continue
         outil = OUTILS[appel["outil"]]
         fournis = appel.get("arguments") if isinstance(appel.get("arguments"), dict) else {}
-        arguments = {nom: convertir(fournis[nom]) for nom, convertir in outil["arguments"].items() if nom in fournis}
+        for cle in [c for c in fournis if c not in outil["arguments"]]:
+            # faute de frappe du LLM sur un nom d'argument (« etaage ») : on la rattache au nom connu le plus proche
+            proche = difflib.get_close_matches(str(cle), list(outil["arguments"]), n=1, cutoff=0.8)
+            if proche and proche[0] not in fournis:
+                fournis = {**fournis, proche[0]: fournis[cle]}
+        arguments ={nom: convertir(fournis[nom]) for nom, convertir in outil["arguments"].items() if nom in fournis}
         if any(arguments.get(nom) is None for nom in outil["requis"]):
             continue
         if (appel["outil"], arguments) not in plan:
@@ -347,6 +356,32 @@ def _logement(question: str, aujourdhui: date) -> bool | None:
     return None
 
 
+MOIS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"]
+
+
+def _date_citee(question: str) -> date | None:
+    """'le 15 janvier 2027', '15/01/2027' -> date ; None si la question ne cite pas de date complète."""
+    q = norm(question)
+    m = re.search(r"\b(\d{1,2}) (" + "|".join(MOIS) + r") (20\d\d)\b", q)
+    try:
+        if m:
+            return date(int(m.group(3)), MOIS.index(m.group(2)) + 1, int(m.group(1)))
+        m = re.search(r"\b(\d{1,2})/(\d{1,2})/(20\d\d)\b", question)
+        return date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else None
+    except ValueError:
+        return None
+
+
+def _fournisseurs_cites(question: str, connus: list[str]) -> list[str]:
+    """Fournisseurs du catalogue cités, plus tout nom propre après « avec » ou « chez » (« chez KPRO Menuiseries »)."""
+    cle = norm_cle(question)
+    cites = [f for f in connus if norm_cle(f.split("(")[0].split("&")[0]) in cle]
+    for nom in re.findall(r"(?:avec|chez)\s+((?:[A-ZÉ][\w'’\-]*\s?)+)", question):
+        if tools.cle_fournisseur(nom) not in {tools.cle_fournisseur(f) for f in cites}:
+            cites.append(nom.strip())
+    return cites
+
+
 def _mots(texte: object) -> set[str]:
     """Mots significatifs, au singulier : 'Baies Vitrées' -> {'baie', 'vitree'}."""
     return {m.rstrip("s") for m in norm(texte).replace("'", " ").split() if len(m) >= 3 and not m.isdigit()}
@@ -391,9 +426,9 @@ def planifier_localement(question: str, index: dict, aujourdhui: date) -> list[t
         elif ouvrage:
             plan.append(("tva_ouvrage", {"designation": ouvrage, "logement_plus_2_ans": logement}))
     if re.search(r"accord|remise", q):
-        fournisseurs = sorted({p["fournisseur"] for p in index["produits"]})
-        cites = [f for f in fournisseurs if norm_cle(f.split("(")[0].split("&")[0]) in cle]
-        plan += [("accord_fournisseur", {"fournisseur": f}) for f in cites] or [("liste_accords", {})]
+        jour = _date_citee(question)
+        cites = _fournisseurs_cites(question, sorted({p["fournisseur"] for p in index["produits"]}))
+        plan += [("accord_fournisseur", {"fournisseur": f, "date_ref": jour}) for f in cites] or [("liste_accords", {"date_ref": jour})]
     if re.search(r"majoration|depose|etage|ascenseur|hyper centre|abf", q):
         etage = re.search(r"(\d+)\s*(?:e|eme|er)?\s+etage", q)
         plan.append(("majorations_chantier", {
