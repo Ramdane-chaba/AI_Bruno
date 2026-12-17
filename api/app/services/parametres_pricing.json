@@ -1,0 +1,14 @@
+{
+  "_commentaire": "Paramètres métier du calcul de pré-devis, repris du prototype n8n. À VALIDER PAR BRUNO : ils ne figurent pas dans le référentiel et se modifient ici, jamais dans le code.",
+  "depart": "ZI La Sablonnière, 49220 Le Lion-d'Angers",
+  "seuil_trajet_gratuit_min": 45,
+  "cout_km_vehicule": 0.65,
+  "forfait_deplacement_poseur_jour": 12.5,
+  "forfait_repas_heure_personne": 2.0,
+  "coeff_energie": 0.035,
+  "heures_par_jour_poseur": 7,
+  "nb_poseurs_defaut": 2,
+  "taux_horaire_defaut": 55,
+  "cout_equipement": {"aucun": 0, "nacelle": 450, "echafaudage": 280},
+  "bloc_juridique": "INCLUS : fourniture des gammes sélectionnées, dépose soignée, pose selon DTU 36.5, évacuation des gravats.\nEXCLU : maçonnerie lourde, raccordements électriques hors attente, retouches peinture/placo."
+}

@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.app import db
 from api.app.config import get_settings
-from api.app.routers import _sql_lot_a, alertes, dashboard, devis, predevis, referentiel
+from api.app.routers import _sql_lot_a, alertes, dashboard, devis, devis_statut, predevis, referentiel
 
 VERSION = "0.1.0"
 
@@ -31,7 +31,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (dashboard, alertes, devis, referentiel, predevis):
+for module in (dashboard, alertes, devis, devis_statut, referentiel, predevis):
     app.include_router(module.router)
 
 app.dependency_overrides[_sql_lot_a.get_conn] = db.get_conn
