@@ -3,7 +3,7 @@
 > Hackathon MD5 Data & IA, décembre 2026. Un copilote web qui aide Bruno, gérant d'une entreprise de menuiserie, à
 > chiffrer ses devis plus vite et sans erreur de TVA. Toutes les données sont fictives (pack du cas d'étude).
 
-**Site en ligne : https://copilote-ateliers-michel.vercel.app**
+**Site en ligne : https://copilote-ateliers-michel.vercel.app**  
 **Vidéo de présentation : https://drive.google.com/file/d/11elBdX83VgoouYHTvlRfzejN_UldMIQG/view?usp=drive_link**
 
 **Équipe** : Ramdane CHABA, Ouissem AOUIMEUR, Ghiles MEKDAM
